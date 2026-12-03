@@ -1,0 +1,10 @@
+// Exemplo da aula: d = (a + b) * c
+// Cada conta vira uma linha. t1 e a soma, t2 e o produto, d recebe t2.
+
+int main() {
+    carteira int a = 5;
+    carteira int b = 3;
+    carteira int c = 2;
+    carteira int d = (a + b) * c;
+    rescindir d;
+}

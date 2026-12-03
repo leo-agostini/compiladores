@@ -8,6 +8,9 @@ Os outros documentos:
 - [tokenizer.md](tokenizer.md) — tokens, palavras reservadas e o que o lexer entrega
 - [parser.md](parser.md) — gramática e a árvore sintática
 - [semantica.md](semantica.md) — escopos, tipos e mensagens de erro
+- [semantic.md](semantic.md) — o que cada função de `semantic.go` faz
+- [tac.md](tac.md) — o que cada função de `tac.go` faz
+- [asm.md](asm.md) — o que cada função de `asm.go` faz
 
 Para compilar um arquivo:
 

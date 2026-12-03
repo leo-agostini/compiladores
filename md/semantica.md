@@ -1,6 +1,6 @@
 # Análise semântica
 
-A análise semântica está em [semantic.go](semantic.go). Ela recebe a AST de [parser.go](parser.go) e responde se o significado fecha: nome declarado, tipo compatível, escopo respeitado, chamada com a assinatura certa.
+A análise semântica está em [semantic.go](../semantic.go). O passeio função a função está em [semantic.md](semantic.md). Ela recebe a AST de [parser.go](../parser.go) e responde se o significado fecha: nome declarado, tipo compatível, escopo respeitado, chamada com a assinatura certa.
 
 `Analyze(root)` devolve todas as mensagens. Um erro não interrompe a varredura. O `main` só chama `Analyze` quando o parser não reportou nada. Numa árvore pela metade, um nome que o parser não leu pareceria "não declarado".
 

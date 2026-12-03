@@ -327,4 +327,7 @@ func main() {
 		}
 		os.Exit(1)
 	}
+	tac := GerarTAC(tree)
+	fmt.Print("\nCodigo de tres enderecos:\n", tac)
+	fmt.Print("\nAssembly:\n", GerarAssembly(tac, assinaturas(tree)))
 }
