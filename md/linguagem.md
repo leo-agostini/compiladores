@@ -20,6 +20,8 @@ go run . teste.clt
 
 Sem argumento, o programa lê `teste.clt`. A saída padrão mostra a árvore e, quando ela está inteira, a tabela de símbolos. Erro léxico, sintático ou semântico vai para a saída de erro e o processo termina com código 1. A análise semântica só roda quando a árvore está inteira.
 
+Sem erro semântico, o programa imprime também o código de três endereços e a alocação de cada nome, e escreve o assembly MIPS em `arquivo.asm` (ou no caminho passado como segundo argumento). Para rodar: `spim -file arquivo.asm`, ou abrir no MARS.
+
 ---
 
 ## Tipos
