@@ -21,550 +21,554 @@ import (
 // t0 so recebe endereco. t1 e t2 morrem no sw.
 // tmp_1 e a memoria do temporario t1, nao o registrador.
 
-type geradorASM struct {
-	saida []string
+type ASMGenerator struct {
+	output []string
 	// argumentos vistos desde o ultimo call.
-	argumentos []operando
+	arguments []operand
 	// funcao aberta. O ret restaura o ra dela.
-	funcao string
+	function string
 	// o corpo ja terminou em goto ou return.
-	terminou bool
-	temMain  bool
-	primeira string
+	finished      bool
+	hasMain       bool
+	firstFunction string
 	// nome no TAC -> rotulo na secao .data.
-	memoria  map[string]string
-	palavras []string
+	memory map[string]string
+	words  []string
 	// lexema da string -> rotulo .asciiz.
-	textoDe map[string]string
-	textos  []textoDado
+	labelByLiteral map[string]string
+	stringLiterals []textData
 	// funcao -> parametros, na ordem. O TAC nao guarda a assinatura.
-	parametros map[string][]string
+	parameters map[string][]string
 }
 
-type operando struct {
-	// imediato, texto ou nome.
-	tipo string
+type operand struct {
+	// immediate, text ou name.
+	kind string
 	// numero, lexema entre aspas, ou nome do TAC.
-	texto string
-	// rotulo .asciiz, so quando tipo e texto.
-	rotulo string
+	text string
+	// rotulo .asciiz, so quando kind e text.
+	label string
 }
 
-type textoDado struct {
-	rotulo string
-	texto  string
+type textData struct {
+	label string
+	text  string
 }
 
-type instrucao struct {
-	tipo   string
-	texto  string
-	dest   string
-	rotulo string
-	op     string
-	esq    operando
-	dir    operando
+type instruction struct {
+	kind        string
+	text        string
+	destination string
+	label       string
+	operator    string
+	left        operand
+	right       operand
 }
 
-// traduz o TAC. parametros liga a0, a1, ... ao nome de cada funcao.
-func GerarAssembly(tac string, parametros map[string][]string) string {
+func newASMGenerator(parameters map[string][]string) *ASMGenerator {
+	if parameters == nil {
+		parameters = map[string][]string{}
+	}
+	return &ASMGenerator{
+		memory:         map[string]string{},
+		labelByLiteral: map[string]string{},
+		parameters:     parameters,
+	}
+}
+
+// traduz o TAC. parameters liga a0, a1, ... ao nome de cada funcao.
+func GenerateAssembly(tac string, parameters map[string][]string) string {
 	if strings.TrimSpace(tac) == "" {
 		return ""
 	}
-	if parametros == nil {
-		parametros = map[string][]string{}
+	generator := newASMGenerator(parameters)
+	var program []instruction
+	for _, line := range strings.Split(strings.TrimRight(tac, "\n"), "\n") {
+		current := generator.parseLine(strings.TrimSpace(line))
+		program = append(program, current)
+		generator.reserveFromInstruction(current)
 	}
-	gerador := &geradorASM{
-		memoria:    map[string]string{},
-		textoDe:    map[string]string{},
-		parametros: parametros,
-	}
-	var programa []instrucao
-	for _, linha := range strings.Split(strings.TrimRight(tac, "\n"), "\n") {
-		ins := gerador.analisar(strings.TrimSpace(linha))
-		programa = append(programa, ins)
-		gerador.reservar(ins)
-	}
-	gerador.escreverDados()
-	gerador.escrever(programa)
-	return strings.Join(gerador.saida, "\n") + "\n"
+	generator.writeData()
+	generator.writeText(program)
+	return strings.Join(generator.output, "\n") + "\n"
 }
 
 // nome da funcao para os parametros, na ordem do fonte.
-func assinaturas(raiz Node) map[string][]string {
-	out := map[string][]string{}
-	visitarAssinaturas(raiz, out)
-	return out
+func signatures(root Node) map[string][]string {
+	collected := map[string][]string{}
+	walkSignatures(root, collected)
+	return collected
 }
 
-func visitarAssinaturas(no Node, out map[string][]string) {
-	if no == nil {
+func walkSignatures(node Node, collected map[string][]string) {
+	if node == nil {
 		return
 	}
-	switch no := no.(type) {
+	switch node := node.(type) {
 	case *Program:
-		for _, d := range no.Decls {
-			visitarAssinaturas(d, out)
+		for _, declaration := range node.Decls {
+			walkSignatures(declaration, collected)
 		}
 	case *Block:
-		for _, d := range no.Decls {
-			visitarAssinaturas(d, out)
+		for _, declaration := range node.Decls {
+			walkSignatures(declaration, collected)
 		}
 	case *FuncDecl:
-		nomes := make([]string, 0, len(no.Params))
-		for _, p := range no.Params {
-			if p != nil && p.Name != "" {
-				nomes = append(nomes, p.Name)
+		parameterNames := make([]string, 0, len(node.Params))
+		for _, parameter := range node.Params {
+			if parameter != nil && parameter.Name != "" {
+				parameterNames = append(parameterNames, parameter.Name)
 			}
 		}
-		out[no.Name] = nomes
-		visitarAssinaturas(no.Body, out)
+		collected[node.Name] = parameterNames
+		walkSignatures(node.Body, collected)
 	case *IfStmt:
-		visitarAssinaturas(no.Then, out)
-		for _, e := range no.ElseIfs {
-			visitarAssinaturas(e.Then, out)
+		walkSignatures(node.Then, collected)
+		for _, elseIf := range node.ElseIfs {
+			walkSignatures(elseIf.Then, collected)
 		}
-		visitarAssinaturas(no.Else, out)
+		walkSignatures(node.Else, collected)
 	case *WhileStmt:
-		visitarAssinaturas(no.Body, out)
+		walkSignatures(node.Body, collected)
 	case *ForStmt:
-		visitarAssinaturas(no.Init, out)
-		visitarAssinaturas(no.Body, out)
+		walkSignatures(node.Init, collected)
+		walkSignatures(node.Body, collected)
 	}
 }
 
-func (gerador *geradorASM) escreverDados() {
-	if len(gerador.palavras) == 0 && len(gerador.textos) == 0 {
+func (generator *ASMGenerator) writeData() {
+	if len(generator.words) == 0 && len(generator.stringLiterals) == 0 {
 		return
 	}
-	gerador.linha(".data")
-	for _, nome := range gerador.palavras {
-		gerador.linha(gerador.memoria[nome] + ": .word 0")
+	generator.appendLine(".data")
+	for _, name := range generator.words {
+		generator.appendLine(generator.memory[name] + ": .word 0")
 	}
-	for _, texto := range gerador.textos {
-		gerador.linha(texto.rotulo + ": .asciiz " + texto.texto)
+	for _, literal := range generator.stringLiterals {
+		generator.appendLine(literal.label + ": .asciiz " + literal.text)
 	}
-	gerador.linha("")
+	generator.appendLine("")
 }
 
-func (gerador *geradorASM) escrever(programa []instrucao) {
-	gerador.linha(".text")
-	entrada := "main"
-	if !gerador.temMain {
-		entrada = gerador.primeira
+func (generator *ASMGenerator) writeText(program []instruction) {
+	generator.appendLine(".text")
+	entryPoint := "main"
+	if !generator.hasMain {
+		entryPoint = generator.firstFunction
 	}
-	if entrada == "" {
-		entrada = "__inicio"
+	if entryPoint == "" {
+		entryPoint = "__inicio"
 	}
 	// jal, e nao j: o ret de main volta aqui e o ecall encerra.
-	gerador.linha("jal " + entrada)
-	gerador.linha("__saida:")
-	gerador.instrucao("li a7, 10")
-	gerador.instrucao("ecall")
-	if entrada == "__inicio" {
-		gerador.abreFuncao("__inicio")
+	generator.appendLine("jal " + entryPoint)
+	generator.appendLine("__saida:")
+	generator.emitInstruction("li a7, 10")
+	generator.emitInstruction("ecall")
+	if entryPoint == "__inicio" {
+		generator.enterFunction("__inicio")
 	}
-	for _, ins := range programa {
-		gerador.emitir(ins)
+	for _, current := range program {
+		generator.translateInstruction(current)
 	}
-	gerador.fechaFuncao()
+	generator.leaveFunction()
 }
 
-func (gerador *geradorASM) emitir(ins instrucao) {
-	switch ins.tipo {
-	case "vazio":
+func (generator *ASMGenerator) translateInstruction(current instruction) {
+	switch current.kind {
+	case "empty":
 		return
-	case "rotulo":
-		if ehControle(ins.rotulo) {
-			gerador.linha(ins.rotulo + ":")
-			gerador.terminou = false
+	case "label":
+		if isControlLabel(current.label) {
+			generator.appendLine(current.label + ":")
+			generator.finished = false
 			return
 		}
-		gerador.abreFuncao(ins.rotulo)
+		generator.enterFunction(current.label)
 	case "goto":
-		gerador.nota(ins.texto)
-		gerador.instrucao("j " + ins.rotulo)
-		gerador.terminou = true
-	case "se":
-		gerador.nota(ins.texto)
-		gerador.carregar("t1", ins.esq)
-		gerador.instrucao("beq t1, zero, " + ins.rotulo)
-		gerador.terminou = false
+		generator.emitComment(current.text)
+		generator.emitInstruction("j " + current.label)
+		generator.finished = true
+	case "if":
+		generator.emitComment(current.text)
+		generator.loadOperand("t1", current.left)
+		generator.emitInstruction("beq t1, zero, " + current.label)
+		generator.finished = false
 	case "param":
-		gerador.nota(ins.texto)
-		gerador.argumentos = append(gerador.argumentos, ins.esq)
-		gerador.terminou = false
+		generator.emitComment(current.text)
+		generator.arguments = append(generator.arguments, current.left)
+		generator.finished = false
 	case "call":
-		gerador.chamar(ins)
+		generator.translateCall(current)
 	case "return":
-		gerador.nota(ins.texto)
-		if ins.esq.tipo != "" {
-			gerador.carregar("a0", ins.esq)
+		generator.emitComment(current.text)
+		if current.left.kind != "" {
+			generator.loadOperand("a0", current.left)
 		}
-		gerador.epilogo()
-	case "unario":
-		gerador.nota(ins.texto)
-		gerador.carregar("t1", ins.esq)
-		gerador.instrucao("sub t1, zero, t1")
-		gerador.guardar(ins.dest, "t1")
-		gerador.terminou = false
-	case "binario":
-		gerador.nota(ins.texto)
-		gerador.carregar("t1", ins.esq)
-		gerador.carregar("t2", ins.dir)
-		gerador.operar(ins.op)
-		gerador.guardar(ins.dest, "t1")
-		gerador.terminou = false
-	case "copia":
-		gerador.nota(ins.texto)
-		gerador.carregar("t1", ins.esq)
-		gerador.guardar(ins.dest, "t1")
-		gerador.terminou = false
+		generator.emitEpilogue()
+	case "unary":
+		generator.emitComment(current.text)
+		generator.loadOperand("t1", current.left)
+		generator.emitInstruction("sub t1, zero, t1")
+		generator.storeRegister(current.destination, "t1")
+		generator.finished = false
+	case "binary":
+		generator.emitComment(current.text)
+		generator.loadOperand("t1", current.left)
+		generator.loadOperand("t2", current.right)
+		generator.emitBinaryOperator(current.operator)
+		generator.storeRegister(current.destination, "t1")
+		generator.finished = false
+	case "copy":
+		generator.emitComment(current.text)
+		generator.loadOperand("t1", current.left)
+		generator.storeRegister(current.destination, "t1")
+		generator.finished = false
 	default:
-		if ins.texto != "" {
-			gerador.nota(ins.texto)
+		if current.text != "" {
+			generator.emitComment(current.text)
 		}
 	}
 }
 
-func (gerador *geradorASM) chamar(ins instrucao) {
-	gerador.nota(ins.texto)
-	switch builtin(ins.rotulo) {
+func (generator *ASMGenerator) translateCall(current instruction) {
+	generator.emitComment(current.text)
+	switch resolveBuiltin(current.label) {
 	case "print":
-		for _, op := range gerador.argumentos {
-			gerador.carregar("a0", op)
-			if op.tipo == "texto" {
-				gerador.instrucao("li a7, 4")
+		for _, argument := range generator.arguments {
+			generator.loadOperand("a0", argument)
+			if argument.kind == "text" {
+				generator.emitInstruction("li a7, 4")
 			} else {
-				gerador.instrucao("li a7, 1")
+				generator.emitInstruction("li a7, 1")
 			}
-			gerador.instrucao("ecall")
+			generator.emitInstruction("ecall")
 		}
 	case "input":
-		gerador.instrucao("li a7, 5")
-		gerador.instrucao("ecall")
-		if ins.dest != "" {
-			gerador.guardar(ins.dest, "a0")
+		generator.emitInstruction("li a7, 5")
+		generator.emitInstruction("ecall")
+		if current.destination != "" {
+			generator.storeRegister(current.destination, "a0")
 		}
 	default:
 		// a0-a7. O resto nao cabe na convencao desta aula.
-		for i, op := range gerador.argumentos {
-			if i >= 8 {
+		for index, argument := range generator.arguments {
+			if index >= 8 {
 				break
 			}
-			gerador.carregar(fmt.Sprintf("a%d", i), op)
+			generator.loadOperand(fmt.Sprintf("a%d", index), argument)
 		}
-		gerador.instrucao("jal " + ins.rotulo)
-		if ins.dest != "" {
-			gerador.guardar(ins.dest, "a0")
+		generator.emitInstruction("jal " + current.label)
+		if current.destination != "" {
+			generator.storeRegister(current.destination, "a0")
 		}
 	}
-	gerador.argumentos = nil
-	gerador.terminou = false
+	generator.arguments = nil
+	generator.finished = false
 }
 
-func (gerador *geradorASM) operar(op string) {
-	switch op {
+func (generator *ASMGenerator) emitBinaryOperator(operator string) {
+	switch operator {
 	case "+":
-		gerador.instrucao("add t1, t1, t2")
+		generator.emitInstruction("add t1, t1, t2")
 	case "-":
-		gerador.instrucao("sub t1, t1, t2")
+		generator.emitInstruction("sub t1, t1, t2")
 	case "*":
-		gerador.instrucao("mul t1, t1, t2")
+		generator.emitInstruction("mul t1, t1, t2")
 	case "/":
-		gerador.instrucao("div t1, t1, t2")
+		generator.emitInstruction("div t1, t1, t2")
 	case "<":
-		gerador.instrucao("slt t1, t1, t2")
+		generator.emitInstruction("slt t1, t1, t2")
 	case ">":
-		gerador.instrucao("slt t1, t2, t1")
+		generator.emitInstruction("slt t1, t2, t1")
 	case ">=":
-		gerador.instrucao("slt t1, t1, t2")
-		gerador.instrucao("xori t1, t1, 1")
+		generator.emitInstruction("slt t1, t1, t2")
+		generator.emitInstruction("xori t1, t1, 1")
 	case "<=":
-		gerador.instrucao("slt t1, t2, t1")
-		gerador.instrucao("xori t1, t1, 1")
+		generator.emitInstruction("slt t1, t2, t1")
+		generator.emitInstruction("xori t1, t1, 1")
 	case "==":
-		gerador.instrucao("sub t1, t1, t2")
-		gerador.instrucao("sltiu t1, t1, 1")
+		generator.emitInstruction("sub t1, t1, t2")
+		generator.emitInstruction("sltiu t1, t1, 1")
 	case "!=":
-		gerador.instrucao("sub t1, t1, t2")
-		gerador.instrucao("sltu t1, zero, t1")
+		generator.emitInstruction("sub t1, t1, t2")
+		generator.emitInstruction("sltu t1, zero, t1")
 	default:
-		gerador.nota("operador " + op)
+		generator.emitComment("operador " + operator)
 	}
 }
 
-func (gerador *geradorASM) abreFuncao(nome string) {
-	gerador.fechaFuncao()
-	if len(gerador.saida) > 0 && gerador.saida[len(gerador.saida)-1] != "" {
-		gerador.linha("")
+func (generator *ASMGenerator) enterFunction(functionName string) {
+	generator.leaveFunction()
+	if len(generator.output) > 0 && generator.output[len(generator.output)-1] != "" {
+		generator.appendLine("")
 	}
-	gerador.linha(nome + ":")
-	gerador.funcao = nome
-	gerador.terminou = false
-	gerador.instrucao("addi sp, sp, -4")
-	gerador.instrucao("sw ra, (sp)")
-	for i, nomeParam := range gerador.parametros[nome] {
-		if i >= 8 {
+	generator.appendLine(functionName + ":")
+	generator.function = functionName
+	generator.finished = false
+	generator.emitInstruction("addi sp, sp, -4")
+	generator.emitInstruction("sw ra, (sp)")
+	for index, parameter := range generator.parameters[functionName] {
+		if index >= 8 {
 			break
 		}
-		gerador.instrucao("la t0, " + gerador.memoria[nomeParam])
-		gerador.instrucao(fmt.Sprintf("sw a%d, (t0)", i))
+		generator.emitInstruction("la t0, " + generator.memory[parameter])
+		generator.emitInstruction(fmt.Sprintf("sw a%d, (t0)", index))
 	}
 }
 
-func (gerador *geradorASM) fechaFuncao() {
-	if gerador.funcao == "" || gerador.terminou {
+func (generator *ASMGenerator) leaveFunction() {
+	if generator.function == "" || generator.finished {
 		return
 	}
-	gerador.epilogo()
+	generator.emitEpilogue()
 }
 
-func (gerador *geradorASM) epilogo() {
-	gerador.instrucao("lw ra, (sp)")
-	gerador.instrucao("addi sp, sp, 4")
-	gerador.instrucao("ret")
-	gerador.terminou = true
+func (generator *ASMGenerator) emitEpilogue() {
+	generator.emitInstruction("lw ra, (sp)")
+	generator.emitInstruction("addi sp, sp, 4")
+	generator.emitInstruction("ret")
+	generator.finished = true
 }
 
-func (gerador *geradorASM) carregar(reg string, op operando) {
-	switch op.tipo {
-	case "imediato":
-		gerador.instrucao(fmt.Sprintf("li %s, %s", reg, op.texto))
-	case "texto":
-		gerador.instrucao(fmt.Sprintf("la %s, %s", reg, op.rotulo))
-	case "nome":
-		gerador.instrucao("la t0, " + gerador.memoria[op.texto])
-		gerador.instrucao(fmt.Sprintf("lw %s, (t0)", reg))
+func (generator *ASMGenerator) loadOperand(register string, value operand) {
+	switch value.kind {
+	case "immediate":
+		generator.emitInstruction(fmt.Sprintf("li %s, %s", register, value.text))
+	case "text":
+		generator.emitInstruction(fmt.Sprintf("la %s, %s", register, value.label))
+	case "name":
+		generator.emitInstruction("la t0, " + generator.memory[value.text])
+		generator.emitInstruction(fmt.Sprintf("lw %s, (t0)", register))
 	}
 }
 
-func (gerador *geradorASM) guardar(nome, reg string) {
-	gerador.instrucao("la t0, " + gerador.memoria[nome])
-	gerador.instrucao(fmt.Sprintf("sw %s, (t0)", reg))
+func (generator *ASMGenerator) storeRegister(name, register string) {
+	generator.emitInstruction("la t0, " + generator.memory[name])
+	generator.emitInstruction(fmt.Sprintf("sw %s, (t0)", register))
 }
 
-func (gerador *geradorASM) reservar(ins instrucao) {
-	if ins.tipo == "rotulo" && !ehControle(ins.rotulo) {
-		if gerador.primeira == "" {
-			gerador.primeira = ins.rotulo
+func (generator *ASMGenerator) reserveFromInstruction(current instruction) {
+	if current.kind == "label" && !isControlLabel(current.label) {
+		if generator.firstFunction == "" {
+			generator.firstFunction = current.label
 		}
-		if ins.rotulo == "main" {
-			gerador.temMain = true
+		if current.label == "main" {
+			generator.hasMain = true
 		}
-		for _, nome := range gerador.parametros[ins.rotulo] {
-			gerador.reservarNome(nome)
+		for _, name := range generator.parameters[current.label] {
+			generator.reserveName(name)
 		}
 	}
-	gerador.reservarOp(ins.esq)
-	gerador.reservarOp(ins.dir)
-	if ins.dest != "" {
-		gerador.reservarNome(ins.dest)
+	generator.reserveOperand(current.left)
+	generator.reserveOperand(current.right)
+	if current.destination != "" {
+		generator.reserveName(current.destination)
 	}
 }
 
-func (gerador *geradorASM) reservarOp(op operando) {
-	if op.tipo == "nome" {
-		gerador.reservarNome(op.texto)
+func (generator *ASMGenerator) reserveOperand(value operand) {
+	if value.kind == "name" {
+		generator.reserveName(value.text)
 	}
 }
 
-func (gerador *geradorASM) reservarNome(nome string) {
-	if nome == "" {
+func (generator *ASMGenerator) reserveName(name string) {
+	if name == "" {
 		return
 	}
-	if _, ok := gerador.memoria[nome]; ok {
+	if _, exists := generator.memory[name]; exists {
 		return
 	}
-	gerador.memoria[nome] = rotuloMemoria(nome)
-	gerador.palavras = append(gerador.palavras, nome)
+	generator.memory[name] = memoryLabel(name)
+	generator.words = append(generator.words, name)
 }
 
-func (gerador *geradorASM) analisar(linha string) instrucao {
-	if linha == "" {
-		return instrucao{tipo: "vazio"}
+func (generator *ASMGenerator) parseLine(line string) instruction {
+	if line == "" {
+		return instruction{kind: "empty"}
 	}
-	if strings.HasSuffix(linha, ":") && !strings.Contains(linha, " ") {
-		return instrucao{tipo: "rotulo", rotulo: strings.TrimSuffix(linha, ":"), texto: linha}
+	if strings.HasSuffix(line, ":") && !strings.Contains(line, " ") {
+		return instruction{kind: "label", label: strings.TrimSuffix(line, ":"), text: line}
 	}
-	if strings.HasPrefix(linha, "goto ") {
-		return instrucao{tipo: "goto", rotulo: strings.TrimPrefix(linha, "goto "), texto: linha}
+	if strings.HasPrefix(line, "goto ") {
+		return instruction{kind: "goto", label: strings.TrimPrefix(line, "goto "), text: line}
 	}
-	if strings.HasPrefix(linha, "if ") && strings.Contains(linha, " goto ") {
-		miolo := strings.TrimPrefix(linha, "if ")
-		partes := strings.Split(miolo, " goto ")
-		cond := strings.TrimSuffix(partes[0], " == false")
-		return instrucao{
-			tipo:   "se",
-			esq:    gerador.operando(strings.TrimSpace(cond)),
-			rotulo: strings.TrimSpace(partes[1]),
-			texto:  linha,
+	if strings.HasPrefix(line, "if ") && strings.Contains(line, " goto ") {
+		rest := strings.TrimPrefix(line, "if ")
+		parts := strings.Split(rest, " goto ")
+		condition := strings.TrimSuffix(parts[0], " == false")
+		return instruction{
+			kind:  "if",
+			left:  generator.parseOperand(strings.TrimSpace(condition)),
+			label: strings.TrimSpace(parts[1]),
+			text:  line,
 		}
 	}
-	if strings.HasPrefix(linha, "param ") {
-		return instrucao{tipo: "param", esq: gerador.operando(strings.TrimPrefix(linha, "param ")), texto: linha}
+	if strings.HasPrefix(line, "param ") {
+		return instruction{kind: "param", left: generator.parseOperand(strings.TrimPrefix(line, "param ")), text: line}
 	}
-	if strings.HasPrefix(linha, "call ") {
-		return instrucao{tipo: "call", rotulo: nomeChamada(strings.TrimPrefix(linha, "call ")), texto: linha}
+	if strings.HasPrefix(line, "call ") {
+		return instruction{kind: "call", label: functionNameFromCall(strings.TrimPrefix(line, "call ")), text: line}
 	}
-	if i := strings.Index(linha, " = call "); i >= 0 {
-		return instrucao{
-			tipo:   "call",
-			dest:   linha[:i],
-			rotulo: nomeChamada(linha[i+len(" = call "):]),
-			texto:  linha,
+	if callAt := strings.Index(line, " = call "); callAt >= 0 {
+		return instruction{
+			kind:        "call",
+			destination: line[:callAt],
+			label:       functionNameFromCall(line[callAt+len(" = call "):]),
+			text:        line,
 		}
 	}
-	if linha == "return" {
-		return instrucao{tipo: "return", texto: linha}
+	if line == "return" {
+		return instruction{kind: "return", text: line}
 	}
-	if strings.HasPrefix(linha, "return ") {
-		return instrucao{tipo: "return", esq: gerador.operando(strings.TrimPrefix(linha, "return ")), texto: linha}
+	if strings.HasPrefix(line, "return ") {
+		return instruction{kind: "return", left: generator.parseOperand(strings.TrimPrefix(line, "return ")), text: line}
 	}
-	partes := strings.SplitN(linha, " = ", 2)
-	if len(partes) != 2 {
-		return instrucao{texto: linha}
+	parts := strings.SplitN(line, " = ", 2)
+	if len(parts) != 2 {
+		return instruction{text: line}
 	}
-	rhs := tokensDe(partes[1])
-	if len(rhs) == 2 && rhs[0] == "-" {
-		return instrucao{tipo: "unario", dest: partes[0], op: "-", esq: gerador.operando(rhs[1]), texto: linha}
+	rightHandSide := splitTokens(parts[1])
+	if len(rightHandSide) == 2 && rightHandSide[0] == "-" {
+		return instruction{kind: "unary", destination: parts[0], operator: "-", left: generator.parseOperand(rightHandSide[1]), text: line}
 	}
-	if len(rhs) == 3 {
-		return instrucao{
-			tipo:  "binario",
-			dest:  partes[0],
-			esq:   gerador.operando(rhs[0]),
-			op:    rhs[1],
-			dir:   gerador.operando(rhs[2]),
-			texto: linha,
+	if len(rightHandSide) == 3 {
+		return instruction{
+			kind:        "binary",
+			destination: parts[0],
+			left:        generator.parseOperand(rightHandSide[0]),
+			operator:    rightHandSide[1],
+			right:       generator.parseOperand(rightHandSide[2]),
+			text:        line,
 		}
 	}
-	if len(rhs) == 1 {
-		return instrucao{tipo: "copia", dest: partes[0], esq: gerador.operando(rhs[0]), texto: linha}
+	if len(rightHandSide) == 1 {
+		return instruction{kind: "copy", destination: parts[0], left: generator.parseOperand(rightHandSide[0]), text: line}
 	}
-	return instrucao{texto: linha}
+	return instruction{text: line}
 }
 
-func (gerador *geradorASM) operando(tok string) operando {
+func (generator *ASMGenerator) parseOperand(token string) operand {
 	switch {
-	case tok == "true":
-		return operando{tipo: "imediato", texto: "1"}
-	case tok == "false":
-		return operando{tipo: "imediato", texto: "0"}
-	case strings.HasPrefix(tok, "\""):
-		if rot, ok := gerador.textoDe[tok]; ok {
-			return operando{tipo: "texto", texto: tok, rotulo: rot}
+	case token == "true":
+		return operand{kind: "immediate", text: "1"}
+	case token == "false":
+		return operand{kind: "immediate", text: "0"}
+	case strings.HasPrefix(token, "\""):
+		if label, exists := generator.labelByLiteral[token]; exists {
+			return operand{kind: "text", text: token, label: label}
 		}
-		rot := fmt.Sprintf("str_%d", len(gerador.textos))
-		gerador.textoDe[tok] = rot
-		gerador.textos = append(gerador.textos, textoDado{rotulo: rot, texto: tok})
-		return operando{tipo: "texto", texto: tok, rotulo: rot}
-	case imediato(tok):
-		return operando{tipo: "imediato", texto: tok}
+		label := fmt.Sprintf("str_%d", len(generator.stringLiterals))
+		generator.labelByLiteral[token] = label
+		generator.stringLiterals = append(generator.stringLiterals, textData{label: label, text: token})
+		return operand{kind: "text", text: token, label: label}
+	case isImmediate(token):
+		return operand{kind: "immediate", text: token}
 	default:
-		return operando{tipo: "nome", texto: tok}
+		return operand{kind: "name", text: token}
 	}
 }
 
-func (gerador *geradorASM) linha(s string) {
-	gerador.saida = append(gerador.saida, s)
+func (generator *ASMGenerator) appendLine(line string) {
+	generator.output = append(generator.output, line)
 }
 
-func (gerador *geradorASM) instrucao(s string) {
-	gerador.linha("    " + s)
+func (generator *ASMGenerator) emitInstruction(text string) {
+	generator.appendLine("    " + text)
 }
 
-func (gerador *geradorASM) nota(s string) {
-	gerador.linha("    # " + s)
+func (generator *ASMGenerator) emitComment(text string) {
+	generator.appendLine("    # " + text)
 }
 
-func nomeChamada(s string) string {
-	nome, _, _ := strings.Cut(s, ",")
-	return strings.TrimSpace(nome)
+func functionNameFromCall(text string) string {
+	name, _, _ := strings.Cut(text, ",")
+	return strings.TrimSpace(name)
 }
 
-func tokensDe(s string) []string {
-	var out []string
-	i := 0
-	for i < len(s) {
-		if s[i] == ' ' {
-			i++
+func splitTokens(source string) []string {
+	var tokens []string
+	index := 0
+	for index < len(source) {
+		if source[index] == ' ' {
+			index++
 			continue
 		}
-		if s[i] == '"' {
-			j := i + 1
-			for j < len(s) {
-				if s[j] == '\\' && j+1 < len(s) {
-					j += 2
+		if source[index] == '"' {
+			limit := index + 1
+			for limit < len(source) {
+				if source[limit] == '\\' && limit+1 < len(source) {
+					limit += 2
 					continue
 				}
-				if s[j] == '"' {
-					j++
+				if source[limit] == '"' {
+					limit++
 					break
 				}
-				j++
+				limit++
 			}
-			out = append(out, s[i:j])
-			i = j
+			tokens = append(tokens, source[index:limit])
+			index = limit
 			continue
 		}
-		j := i
-		for j < len(s) && s[j] != ' ' {
-			j++
+		limit := index
+		for limit < len(source) && source[limit] != ' ' {
+			limit++
 		}
-		out = append(out, s[i:j])
-		i = j
+		tokens = append(tokens, source[index:limit])
+		index = limit
 	}
-	return out
+	return tokens
 }
 
-func rotuloMemoria(nome string) string {
-	if len(nome) > 1 && nome[0] == 't' && imediato(nome[1:]) {
-		return "tmp_" + nome[1:]
+func memoryLabel(name string) string {
+	if len(name) > 1 && name[0] == 't' && isImmediate(name[1:]) {
+		return "tmp_" + name[1:]
 	}
-	if ehRegistrador(nome) {
-		return "var_" + nome
+	if isRegister(name) {
+		return "var_" + name
 	}
-	return nome
+	return name
 }
 
-func imediato(s string) bool {
-	if s == "" {
+func isImmediate(text string) bool {
+	if text == "" {
 		return false
 	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
+	for _, digit := range text {
+		if digit < '0' || digit > '9' {
 			return false
 		}
 	}
 	return true
 }
 
-func ehRegistrador(nome string) bool {
-	switch nome {
+func isRegister(name string) bool {
+	switch name {
 	case "zero", "ra", "sp", "gp", "tp", "fp", "pc":
 		return true
 	}
-	if len(nome) >= 2 && (nome[0] == 'a' || nome[0] == 't' || nome[0] == 's' || nome[0] == 'x') && imediato(nome[1:]) {
+	if len(name) >= 2 && (name[0] == 'a' || name[0] == 't' || name[0] == 's' || name[0] == 'x') && isImmediate(name[1:]) {
 		return true
 	}
 	return false
 }
 
 // rotulo de salto gerado pelo TAC, nao entrada de funcao.
-func ehControle(nome string) bool {
-	for _, prefixo := range []string{
+func isControlLabel(name string) bool {
+	for _, prefix := range []string{
 		"senao_", "fim_caso_", "inicio_plantao_", "fim_plantao_",
 		"inicio_jornada_", "fim_jornada_",
 	} {
-		if strings.HasPrefix(nome, prefixo) {
+		if strings.HasPrefix(name, prefix) {
 			return true
 		}
 	}
 	return false
 }
 
-func builtin(nome string) string {
-	switch nome {
+func resolveBuiltin(name string) string {
+	switch name {
 	case "print", "bater_ponto":
 		return "print"
 	case "input", "reclamacao":

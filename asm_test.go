@@ -5,21 +5,21 @@ import (
 	"testing"
 )
 
-func assemblyDe(t *testing.T, codigo string) string {
+func assemblyFromSource(t *testing.T, code string) string {
 	t.Helper()
-	arvore, erros := Parse(tokenize(codigo))
-	if len(erros) > 0 {
-		t.Fatalf("parse:\n%s", strings.Join(erros, "\n"))
+	tree, errs := Parse(tokenize(code))
+	if len(errs) > 0 {
+		t.Fatalf("parse:\n%s", strings.Join(errs, "\n"))
 	}
-	_, errosSemanticos := Analyze(arvore)
-	if len(errosSemanticos) > 0 {
-		t.Fatalf("semantica:\n%s", strings.Join(errosSemanticos, "\n"))
+	_, semErrs := Analyze(tree)
+	if len(semErrs) > 0 {
+		t.Fatalf("semantica:\n%s", strings.Join(semErrs, "\n"))
 	}
-	return GerarAssembly(GerarTAC(arvore), assinaturas(arvore))
+	return GenerateAssembly(GenerateTAC(tree), signatures(tree))
 }
 
 func TestAssemblyDaAula(t *testing.T) {
-	codigo := `
+	code := `
 int main() {
     carteira int a = 5;
     carteira int b = 3;
@@ -28,7 +28,7 @@ int main() {
     rescindir d;
 }
 `
-	esperado := `
+	want := `
 .data
 a: .word 0
 b: .word 0
@@ -86,13 +86,13 @@ main:
     addi sp, sp, 4
     ret
 `
-	if got := assemblyDe(t, codigo); got != strings.TrimPrefix(esperado, "\n") {
+	if got := assemblyFromSource(t, code); got != strings.TrimPrefix(want, "\n") {
 		t.Fatalf("assembly:\n%s", got)
 	}
 }
 
 func TestAssemblyChamada(t *testing.T) {
-	codigo := `
+	code := `
 int soma(int a, int b) {
     rescindir a + b;
 }
@@ -101,7 +101,7 @@ int main() {
     rescindir x;
 }
 `
-	esperado := `
+	want := `
 .data
 a: .word 0
 b: .word 0
@@ -160,13 +160,13 @@ main:
     addi sp, sp, 4
     ret
 `
-	if got := assemblyDe(t, codigo); got != strings.TrimPrefix(esperado, "\n") {
+	if got := assemblyFromSource(t, code); got != strings.TrimPrefix(want, "\n") {
 		t.Fatalf("assembly:\n%s", got)
 	}
 }
 
 func TestAssemblyCaso(t *testing.T) {
-	codigo := `
+	code := `
 int main() {
     carteira int horas = 44;
     carteira int extra = 0;
@@ -178,7 +178,7 @@ int main() {
     rescindir extra;
 }
 `
-	esperado := `
+	want := `
 .data
 horas: .word 0
 extra: .word 0
@@ -232,7 +232,7 @@ fim_caso_2:
     addi sp, sp, 4
     ret
 `
-	if got := assemblyDe(t, codigo); got != strings.TrimPrefix(esperado, "\n") {
+	if got := assemblyFromSource(t, code); got != strings.TrimPrefix(want, "\n") {
 		t.Fatalf("assembly:\n%s", got)
 	}
 }

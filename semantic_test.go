@@ -31,8 +31,8 @@ func TestSemanticaValida(t *testing.T) {
 	}
 
 	got := map[string]bool{}
-	for _, s := range symbols {
-		got[fmt.Sprintf("%s %s %s %s", s.Name, kindLabel(s.Kind), typeLabel(s), s.Scope)] = true
+	for _, symbol := range symbols {
+		got[fmt.Sprintf("%s %s %s %s", symbol.Name, kindLabel(symbol.Kind), typeLabel(symbol), symbol.Scope)] = true
 	}
 	// a tabela do slide 19, mais parametro, sombreamento e for.
 	want := []string{
@@ -48,9 +48,9 @@ func TestSemanticaValida(t *testing.T) {
 		"x variavel int aninhado (escopos)",
 		"i variavel int aninhado (escopos)",
 	}
-	for _, w := range want {
-		if !got[w] {
-			t.Errorf("tabela sem a entrada %q\n%s", w, FormatSymbols(symbols))
+	for _, entry := range want {
+		if !got[entry] {
+			t.Errorf("tabela sem a entrada %q\n%s", entry, FormatSymbols(symbols))
 		}
 	}
 }
@@ -63,13 +63,13 @@ func TestSemanticaErros(t *testing.T) {
 	code, _, errs := analyzeFile(t, "semantica_erros.clt")
 
 	var want []string
-	for i, line := range strings.Split(code, "\n") {
-		m := esperaRe.FindStringSubmatch(line)
-		if m == nil {
+	for index, line := range strings.Split(code, "\n") {
+		match := esperaRe.FindStringSubmatch(line)
+		if match == nil {
 			continue
 		}
-		for _, msg := range strings.Split(m[1], " | ") {
-			want = append(want, fmt.Sprintf("linha %d: %s", i+1, strings.TrimSpace(msg)))
+		for _, msg := range strings.Split(match[1], " | ") {
+			want = append(want, fmt.Sprintf("linha %d: %s", index+1, strings.TrimSpace(msg)))
 		}
 	}
 	if len(want) == 0 {
@@ -78,8 +78,8 @@ func TestSemanticaErros(t *testing.T) {
 
 	// a coluna fica de fora: o comentario marca a linha.
 	got := make([]string, len(errs))
-	for i, e := range errs {
-		got[i] = linhaRe.ReplaceAllString(e, "linha ${1}: ")
+	for index, message := range errs {
+		got[index] = linhaRe.ReplaceAllString(message, "linha ${1}: ")
 	}
 
 	sort.Strings(want)
@@ -92,22 +92,22 @@ func TestSemanticaErros(t *testing.T) {
 		strings.Join(missing, "\n  "), strings.Join(extra, "\n  "))
 }
 
-// o que esta so em a e o que esta so em b, contando repeticao.
-func diff(a, b []string) (onlyA, onlyB []string) {
+// o que esta so em want e o que esta so em got, contando repeticao.
+func diff(want, got []string) (missing, extra []string) {
 	count := map[string]int{}
-	for _, s := range a {
-		count[s]++
+	for _, item := range want {
+		count[item]++
 	}
-	for _, s := range b {
-		count[s]--
+	for _, item := range got {
+		count[item]--
 	}
-	for s, n := range count {
-		for ; n > 0; n-- {
-			onlyA = append(onlyA, s)
+	for item, times := range count {
+		for ; times > 0; times-- {
+			missing = append(missing, item)
 		}
-		for ; n < 0; n++ {
-			onlyB = append(onlyB, s)
+		for ; times < 0; times++ {
+			extra = append(extra, item)
 		}
 	}
-	return onlyA, onlyB
+	return missing, extra
 }

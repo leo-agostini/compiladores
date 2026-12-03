@@ -5,22 +5,22 @@ import (
 	"testing"
 )
 
-func tacDe(t *testing.T, codigo string) string {
+func tacFromSource(t *testing.T, code string) string {
 	t.Helper()
-	arvore, erros := Parse(tokenize(codigo))
-	if len(erros) > 0 {
-		t.Fatalf("parse:\n%s", strings.Join(erros, "\n"))
+	tree, errs := Parse(tokenize(code))
+	if len(errs) > 0 {
+		t.Fatalf("parse:\n%s", strings.Join(errs, "\n"))
 	}
-	_, errosSemanticos := Analyze(arvore)
-	if len(errosSemanticos) > 0 {
-		t.Fatalf("semantica:\n%s", strings.Join(errosSemanticos, "\n"))
+	_, semErrs := Analyze(tree)
+	if len(semErrs) > 0 {
+		t.Fatalf("semantica:\n%s", strings.Join(semErrs, "\n"))
 	}
-	return GerarTAC(arvore)
+	return GenerateTAC(tree)
 }
 
 func TestTACExpressaoDaAula(t *testing.T) {
 	// d = (a + b) * c  ->  soma, produto, copia para d.
-	codigo := `
+	code := `
 int main() {
     carteira int a = 5;
     carteira int b = 3;
@@ -29,7 +29,7 @@ int main() {
     rescindir d;
 }
 `
-	esperado := `
+	want := `
 main:
 a = 5
 b = 3
@@ -39,13 +39,13 @@ t2 = t1 * c
 d = t2
 return d
 `
-	if got := tacDe(t, codigo); got != strings.TrimPrefix(esperado, "\n") {
+	if got := tacFromSource(t, code); got != strings.TrimPrefix(want, "\n") {
 		t.Fatalf("TAC:\n%s", got)
 	}
 }
 
 func TestTACChamada(t *testing.T) {
-	codigo := `
+	code := `
 int soma(int a, int b) {
     rescindir a + b;
 }
@@ -54,7 +54,7 @@ int main() {
     rescindir x;
 }
 `
-	esperado := `
+	want := `
 soma:
 t1 = a + b
 return t1
@@ -66,13 +66,13 @@ t2 = call soma, 2
 x = t2
 return x
 `
-	if got := tacDe(t, codigo); got != strings.TrimPrefix(esperado, "\n") {
+	if got := tacFromSource(t, code); got != strings.TrimPrefix(want, "\n") {
 		t.Fatalf("TAC:\n%s", got)
 	}
 }
 
 func TestTACCasoPlantaoJornada(t *testing.T) {
-	codigo := `
+	code := `
 void demo() {
     carteira int horas = 44;
     caso (horas >= 44) {
@@ -91,7 +91,7 @@ void demo() {
     }
 }
 `
-	esperado := `
+	want := `
 demo:
 horas = 44
 t1 = horas >= 44
@@ -124,7 +124,7 @@ i = t7
 goto inicio_jornada_6
 fim_jornada_7:
 `
-	if got := tacDe(t, codigo); got != strings.TrimPrefix(esperado, "\n") {
+	if got := tacFromSource(t, code); got != strings.TrimPrefix(want, "\n") {
 		t.Fatalf("TAC:\n%s", got)
 	}
 }

@@ -26,7 +26,7 @@ As regras em forma de aula estão em [semantica.md](semantica.md). Este arquivo 
 |---|---|---|
 | `current` | escopo de agora | tabela global |
 | `returnType` | tipo de retorno da função aberta | `""`, que significa fora de função |
-| `funcName` | nome da função aberta, para rotular escopos de dentro | `""` |
+| `functionName` | nome da função aberta, para rotular escopos de dentro | `""` |
 | `loopDepth` | quantos `for` / `while` estão abertos | `0` |
 | `errs` | erros ainda sem ordenar | vazio |
 | `declared` | todo símbolo inserido, mesmo de escopo já fechado | vazio |
@@ -63,9 +63,9 @@ Cada escopo é um `SymbolTable`: um mapa e o ponteiro `parent`. A busca começa 
 
 `Define` grava só no mapa local. Não olha o pai e não recusa duplicata. Quem chama testa `current.symbols` antes. Uma segunda `Define` no mesmo nome substituiria a entrada. O código não faz isso: na duplicata ele reporta o erro e fica com a primeira.
 
-`enter(scope)` cria uma tabela nova ligada à atual e guarda o rótulo. `leave` volta para `parent`. Se `current` for a global (`parent == nil`), `leave` não faz nada.
+`enterScope(scope)` cria uma tabela nova ligada à atual e guarda o rótulo. `leaveScope` volta para `parent`. Se `current` for a global (`parent == nil`), `leaveScope` não faz nada.
 
-`define` faz as duas gravações de uma vez: põe o rótulo do escopo atual no símbolo, chama `Define`, e acrescenta uma cópia em `declared`. A cópia sobrevive ao `leave`. É ela que a tabela impressa usa.
+`defineSymbol` faz as duas gravações de uma vez: põe o rótulo do escopo atual no símbolo, chama `Define`, e acrescenta uma cópia em `declared`. A cópia sobrevive ao `leaveScope`. É ela que a tabela impressa usa.
 
 | Lugar | Rótulo | O que mora nele |
 |---|---|---|
@@ -75,9 +75,9 @@ Cada escopo é um `SymbolTable`: um mapa e o ponteiro `parent`. A busca começa 
 | `{ }` ou `jornada` fora de função | `aninhado` | o mesmo, sem nome de função |
 | `if`, `while` | nenhum escopo novo | o bloco do corpo é que abre, se houver `{ }` |
 
-O `{ }` da função é um `*Block` na AST, mas `analyzeFunc` não chama `analyze` nesse bloco. Percorre os filhos direto, ainda no escopo `local (f)`. Por isso o corpo não abre uma segunda tabela. `void f(int x) { carteira int x = 1; }` é duplicata no mesmo mapa.
+O `{ }` da função é um `*Block` na AST, mas `analyzeFunction` não chama `analyze` nesse bloco. Percorre os filhos direto, ainda no escopo `local (f)`. Por isso o corpo não abre uma segunda tabela. `void f(int x) { carteira int x = 1; }` é duplicata no mesmo mapa.
 
-Um `{ }` escrito dentro da função passa por `*Block` e aí abre `aninhado (f)`. Aí o mesmo nome sombreia. A variável do `jornada (carteira int i = ...)` nasce no escopo do `for` e morre no `leave` do fim do laço. O teste vê esse `i` como `aninhado (escopos)`, não como `local`.
+Um `{ }` escrito dentro da função passa por `*Block` e aí abre `aninhado (f)`. Aí o mesmo nome sombreia. A variável do `jornada (carteira int i = ...)` nasce no escopo do `for` e morre no `leaveScope` do fim do laço. O teste vê esse `i` como `aninhado (escopos)`, não como `local`.
 
 ---
 
@@ -85,14 +85,14 @@ Um `{ }` escrito dentro da função passa por `*Block` e aí abre `aninhado (f)`
 
 `Analyze(root) ([]Symbol, []string)` cria o analisador, chama `analyze(root)` e ordena as duas listas com `sort.SliceStable`: primeiro linha, na mesma linha a coluna.
 
-A ordenação existe porque `declareFuncs` insere as funções antes do resto do escopo. No fonte de [semantica.clt](../semantica.clt), `gg` está na linha 5 e `main` na linha 7, mas `main` entra em `declared` primeiro. Sem o sort, a tabela sairia fora da ordem do fonte. O mesmo vale para o erro: a duplicata de uma função no fim do arquivo seria registrada antes do erro da primeira linha.
+A ordenação existe porque `declareFunctions` insere as funções antes do resto do escopo. No fonte de [semantica.clt](../semantica.clt), `gg` está na linha 5 e `main` na linha 7, mas `main` entra em `declared` primeiro. Sem o sort, a tabela sairia fora da ordem do fonte. O mesmo vale para o erro: a duplicata de uma função no fim do arquivo seria registrada antes do erro da primeira linha.
 
 Cada erro vira texto assim:
 
 - linha maior que zero: `linha %d, col %d: %s`
 - linha zero: o texto puro, sem prefixo
 
-Posição zero aparece quando o nó não tem `Pos`, ou quando o parser montou o nó no meio de um erro e deixou a posição zerada. `posOf` usa `Position()` quando o nó implementa. Todo nó que embute `Pos` implementa. `Program`, `Block`, `IfStmt`, `ForStmt`, `WhileStmt`, `PrintStmt`, `InputStmt` e `ExprStmt` não embutem `Pos`.
+Posição zero aparece quando o nó não tem `Pos`, ou quando o parser montou o nó no meio de um erro e deixou a posição zerada. `positionOf` usa `Position()` quando o nó implementa. Todo nó que embute `Pos` implementa. `Program`, `Block`, `IfStmt`, `ForStmt`, `WhileStmt`, `PrintStmt`, `InputStmt` e `ExprStmt` não embutem `Pos`.
 
 `FormatSymbols` monta a tabela que o `main` imprime, com `tabwriter`:
 
@@ -105,7 +105,7 @@ a     variavel   int           local (main)     8:18
 
 `kindLabel` traduz `"func"` para `funcao`, `"param"` para `parametro`, e o resto para `variavel`. `typeLabel` numa função mostra a assinatura: `float(int, int)`. Variável e parâmetro mostram só o tipo.
 
-`errorAt` acrescenta um `semErr` e segue. Não para a varredura e não junta mensagens iguais. `duplicate` é o atalho da mensagem de nome repetido: o texto do chamador mais ` (linha N)`, com a linha da primeira declaração.
+`errorAt` acrescenta um `semanticError` e segue. Não para a varredura e não junta mensagens iguais. `duplicate` é o atalho da mensagem de nome repetido: o texto do chamador mais ` (linha N)`, com a linha da primeira declaração.
 
 ---
 
@@ -113,42 +113,42 @@ a     variavel   int           local (main)     8:18
 
 Arquivo, bloco e corpo de função fazem a mesma coisa, nesta ordem:
 
-1. `declareFuncs` percorre a lista e só registra `*FuncDecl`. A assinatura entra antes de qualquer uso. Recursão e chamada adiantada enxergam o nome.
+1. `declareFunctions` percorre a lista e só registra `*FuncDecl`. A assinatura entra antes de qualquer uso. Recursão e chamada adiantada enxergam o nome.
 2. O segundo percurso analisa cada nó de verdade: corpo, inicializador, comando.
 
-`declareFuncs` ignora o que não é função e ignora função com nome vazio. Se o nome já está em `current.symbols` (só o mapa local), emite `'%s' ja foi declarado neste escopo` e dá `continue`. A entrada antiga fica. O corpo da segunda função ainda é analisado no segundo percurso, mas o nome de fora continua apontando para a primeira.
+`declareFunctions` ignora o que não é função e ignora função com nome vazio. Se o nome já está em `current.symbols` (só o mapa local), emite `'%s' ja foi declarado neste escopo` e dá `continue`. A entrada antiga fica. O corpo da segunda função ainda é analisado no segundo percurso, mas o nome de fora continua apontando para a primeira.
 
 Tipo de retorno: `fn.Return`, ou `void` se vier vazio. O parser deixa `Return` vazio em `contratar` sem tipo depois do `)`.
 
-Cada parâmetro na assinatura começa como `error`. Vira o tipo escrito só se o `*Param` não é nulo, o tipo não é vazio e o tipo não é `void`. Parâmetro `void` ou sem tipo fica `error` na assinatura. A chamada depois aceita qualquer argumento nesse slot, porque `assignable` trata `error` como compatível. O texto "não pode ser void" sai uma vez, em `defineParam`.
+Cada parâmetro na assinatura começa como `error`. Vira o tipo escrito só se o `*Param` não é nulo, o tipo não é vazio e o tipo não é `void`. Parâmetro `void` ou sem tipo fica `error` na assinatura. A chamada depois aceita qualquer argumento nesse slot, porque `assignable` trata `error` como compatível. O texto "não pode ser void" sai uma vez, em `defineParameter`.
 
 Expressão é o contrário da declaração. `analyzeBinary` espera os dois filhos devolverem um tipo e só então decide o tipo do operador.
 
-Comando devolve `void` no final de `analyze`, e o chamador joga esse retorno fora. Expressão devolve cedo, com `return sa.analyzeX(n)`.
+Comando devolve `void` no final de `analyze`, e o chamador joga esse retorno fora. Expressão devolve cedo, com `return analyzer.analyzeX(node)`.
 
 ---
 
 ## `analyze`: o despacho
 
-Nó nulo devolve `void` e não emite erro. Quem precisa tratar buraco como falha é `asValue`, que devolve `error` para nulo.
+Nó nulo devolve `void` e não emite erro. Quem precisa tratar buraco como falha é `analyzeAsValue`, que devolve `error` para nulo.
 
-O `switch` não tem `default`. Nó que não está na lista (um `*Param` solto, por exemplo) cai no `return TypeVoid` do fim. Parâmetro não passa por aqui: entra por `defineParam`.
+O `switch` não tem `default`. Nó que não está na lista (um `*Param` solto, por exemplo) cai no `return TypeVoid` do fim. Parâmetro não passa por aqui: entra por `defineParameter`.
 
 ### Programa e bloco
 
-`*Program` chama `declareFuncs` e depois `analyze` em cada declaração, na tabela global. Não chama `enter`.
+`*Program` chama `declareFunctions` e depois `analyze` em cada declaração, na tabela global. Não chama `enterScope`.
 
-`*Block` faz `enter(nestedScope())`, `declareFuncs`, `analyze` em cada filho e `leave`. É o `{ }` solto, o corpo de `if` / `while` / `for` quando o fonte tem chaves, e um bloco aninhado. O corpo direto de uma função não passa por este caso.
+`*Block` faz `enterScope(nestedScope())`, `declareFunctions`, `analyze` em cada filho e `leaveScope`. É o `{ }` solto, o corpo de `if` / `while` / `for` quando o fonte tem chaves, e um bloco aninhado. O corpo direto de uma função não passa por este caso.
 
 ### Função
 
-`analyzeFunc` guarda `returnType` e `funcName` da função de fora, porque uma função pode estar declarada dentro de outra. Calcula o retorno (`""` vira `void`), abre `local (nome)`, define cada parâmetro, e se há corpo faz `declareFuncs` mais `analyze` em cada declaração. No fim, `leave` e restaura os dois campos.
+`analyzeFunction` guarda `returnType` e `functionName` da função de fora, porque uma função pode estar declarada dentro de outra. Calcula o retorno (`""` vira `void`), abre `local (nome)`, define cada parâmetro, e se há corpo faz `declareFunctions` mais `analyze` em cada declaração. No fim, `leaveScope` e restaura os dois campos.
 
-Não exige `return` em todo caminho. Uma função `int` sem nenhum `rescindir` passa. Nome vazio: `declareFuncs` não registrou a função, e `analyzeFunc` ainda assim olha parâmetros e corpo. `loopDepth` não é salvo aqui. Uma função declarada dentro de um laço ainda vê o contador do laço: um `break` no corpo dela passa.
+Não exige `return` em todo caminho. Uma função `int` sem nenhum `rescindir` passa. Nome vazio: `declareFunctions` não registrou a função, e `analyzeFunction` ainda assim olha parâmetros e corpo. `loopDepth` não é salvo aqui. Uma função declarada dentro de um laço ainda vê o contador do laço: um `break` no corpo dela passa.
 
 ### Parâmetro
 
-`defineParam` volta sem erro se o parâmetro é nulo ou o nome é vazio.
+`defineParameter` volta sem erro se o parâmetro é nulo ou o nome é vazio.
 
 Nome já no mapa local: `parametro '%s' repetido` e volta sem `Define`. Os usos daquele nome resolvem para o primeiro parâmetro.
 
@@ -158,9 +158,9 @@ Tipo comum: `Define` com `Kind: "param"` e o tipo escrito.
 
 ### Variável
 
-`analyzeVar` segue uma ordem fixa.
+`analyzeVariable` segue uma ordem fixa.
 
-1. Se há inicializador, o tipo dele é `asValue` agora. A variável ainda não está na tabela. `carteira int x = x + 1;` no escopo em que `x` é novo procura o `x` de fora. Sem `x` de fora, o uso é "não declarada". O símbolo novo entra mesmo assim, no passo final.
+1. Se há inicializador, o tipo dele é `analyzeAsValue` agora. A variável ainda não está na tabela. `carteira int x = x + 1;` no escopo em que `x` é novo procura o `x` de fora. Sem `x` de fora, o uso é "não declarada". O símbolo novo entra mesmo assim, no passo final.
 2. Nome vazio: volta. O inicializador já foi checado. Nada é definido.
 3. Nome já em `current.symbols`: duplicata e volta sem substituir a entrada. A checagem de "tipos incompatíveis" não roda, porque o `return` acontece antes.
 4. Tipo vazio ou `void`: `variavel '%s' nao pode ser void`, `Define` com `Type: error`, e volta. Não compara o inicializador com `void`.
@@ -173,19 +173,19 @@ Tipo comum: `Define` com `Kind: "param"` e o tipo escrito.
 
 | `returnType` | `Value` | O que acontece |
 |---|---|---|
-| `""` | qualquer | `return fora de funcao`. Se há valor, `asValue` ainda checa a expressão |
-| `void` | não nulo | `return com valor em funcao void`, e `asValue` checa a expressão |
+| `""` | qualquer | `return fora de funcao`. Se há valor, `analyzeAsValue` ainda checa a expressão |
+| `void` | não nulo | `return com valor em funcao void`, e `analyzeAsValue` checa a expressão |
 | `void` | nulo | válido |
 | outro | nulo | `return sem valor em funcao %s` |
-| outro | não nulo | `asValue`. Se `assignable` falha: `return incompativel: esperado %s, encontrado %s` |
+| outro | não nulo | `analyzeAsValue`. Se `assignable` falha: `return incompativel: esperado %s, encontrado %s` |
 
 `int` devolvido de uma função `float` passa. O contrário não.
 
 ### If, for, while, break
 
-`*IfStmt`: `expectBool` na condição, analisa o `then`, cada `else if`, e o `else`. `Else` nulo vira `void` sem mensagem. `if` não abre escopo. Condição nula também não gera mensagem.
+`*IfStmt`: `expectBoolean` na condição, analisa o `then`, cada `else if`, e o `else`. `Else` nulo vira `void` sem mensagem. `if` não abre escopo. Condição nula também não gera mensagem.
 
-`*ForStmt`: abre escopo, analisa init, exige `bool` na condição se ela existir, analisa o passo, sobe `loopDepth` em volta do corpo, e fecha o escopo. `jornada (;;)` não tem condição: é o laço sem teste, sem erro de tipo. Init e post passam por `analyze`, não por `asValue`. Um `void` usado ali como comando (`avisar()`) não dispara "expressão void".
+`*ForStmt`: abre escopo, analisa init, exige `bool` na condição se ela existir, analisa o passo, sobe `loopDepth` em volta do corpo, e fecha o escopo. `jornada (;;)` não tem condição: é o laço sem teste, sem erro de tipo. Init e post passam por `analyze`, não por `analyzeAsValue`. Um `void` usado ali como comando (`avisar()`) não dispara "expressão void".
 
 `*WhileStmt`: exige `bool`, sobe `loopDepth` em volta do corpo. Não abre escopo.
 
@@ -193,7 +193,7 @@ Tipo comum: `Define` com `Kind: "param"` e o tipo escrito.
 
 ### Print, input e comando de expressão
 
-`*PrintStmt` e `*InputStmt` chamam `valueList`. São o comando (`bater_ponto(...);`, `reclamacao(...);`). Cada argumento tem de ser um valor. Lista vazia não gera erro. O tipo do comando é `void`.
+`*PrintStmt` e `*InputStmt` chamam `analyzeArguments`. São o comando (`bater_ponto(...);`, `reclamacao(...);`). Cada argumento tem de ser um valor. Lista vazia não gera erro. O tipo do comando é `void`.
 
 Quando `print` ou `input` aparecem no meio de uma expressão, o parser monta um `*Call`, e o caminho é `analyzeCall`. O nome no `Call` é o lexema do fonte (`bater_ponto` ou `print`, `reclamacao` ou `input`), não o concept.
 
@@ -205,7 +205,7 @@ Quando `print` ou `input` aparecem no meio de uma expressão, o parser monta um 
 
 ### Atribuição
 
-O valor é `asValue`. Se `Value` é nulo, fica `error` sem mensagem, e `assignable` aceita esse `error`. Não sai "tipos incompatíveis" numa atribuição furada pelo parser.
+O valor é `analyzeAsValue`. Se `Value` é nulo, fica `error` sem mensagem, e `assignable` aceita esse `error`. Não sai "tipos incompatíveis" numa atribuição furada pelo parser.
 
 Depois `Resolve` no nome, subindo os pais:
 
@@ -229,11 +229,11 @@ b = a = true;
 
 ### Menos unário
 
-`asValue` no filho. Filho `error`: devolve `error` sem falar do operador. Filho que não é `int` nem `float`: `operador '%s' invalido para %s`. Número: devolve o mesmo tipo. `-1` é `int`. `-1.0` é `float`.
+`analyzeAsValue` no filho. Filho `error`: devolve `error` sem falar do operador. Filho que não é `int` nem `float`: `operador '%s' invalido para %s`. Número: devolve o mesmo tipo. `-1` é `int`. `-1.0` é `float`.
 
 ### Operação binária
 
-`asValue` nos dois lados, sempre os dois. Um lado quebrado não impede a checagem do outro. Se qualquer lado é `error`, devolve `error` na hora e não emite "operação inválida".
+`analyzeAsValue` nos dois lados, sempre os dois. Um lado quebrado não impede a checagem do outro. Se qualquer lado é `error`, devolve `error` na hora e não emite "operação inválida".
 
 | Operador | Aceita | Devolve |
 |---|---|---|
@@ -256,30 +256,30 @@ Consequências diretas:
 
 ### Chamada
 
-`print` e `bater_ponto` não consultam a tabela. `valueList` nos argumentos, qualquer quantidade, e o resultado é `void`. `input` e `reclamacao` fazem o mesmo e devolvem `string`. Esses quatro nomes não entram na tabela. A checagem do nome acontece antes do `Resolve`, então uma função de usuário com um desses nomes não é a que a chamada encontra.
+`print` e `bater_ponto` não consultam a tabela. `analyzeArguments` nos argumentos, qualquer quantidade, e o resultado é `void`. `input` e `reclamacao` fazem o mesmo e devolvem `string`. Esses quatro nomes não entram na tabela. A checagem do nome acontece antes do `Resolve`, então uma função de usuário com um desses nomes não é a que a chamada encontra.
 
 Nome de usuário:
 
-- Não achou: `funcao '%s' nao declarada`, `valueList` nos argumentos (para ainda achar erro dentro deles) e `error`.
-- `Kind != "func"`: `'%s' nao e uma funcao`, `valueList` e `error`.
+- Não achou: `funcao '%s' nao declarada`, `analyzeArguments` nos argumentos (para ainda achar erro dentro deles) e `error`.
+- `Kind != "func"`: `'%s' nao e uma funcao`, `analyzeArguments` e `error`.
 
-Achou função: para cada argumento, `asValue`. Se o índice cabe em `Params` e `assignable` falha, emite `chamada de '%s': argumento %d esperado %s, encontrado %s`. O número do argumento começa em 1. Argumento extra é checado como valor, sem comparação de tipo. Argumento faltando não entra nesse laço.
+Achou função: para cada argumento, `analyzeAsValue`. Se o índice cabe em `Params` e `assignable` falha, emite `chamada de '%s': argumento %d esperado %s, encontrado %s`. O número do argumento começa em 1. Argumento extra é checado como valor, sem comparação de tipo. Argumento faltando não entra nesse laço.
 
 Depois, se a quantidade não bate: `chamada de '%s': esperado %d argumento(s), encontrado %d`. Tipo errado e quantidade errada saem os dois, quando os dois acontecem.
 
-O retorno é o tipo da função, mesmo com argumento ruim. `carteira int x = soma("a");` emite o erro do argumento. Se `soma` devolve `int`, a declaração de `x` não emite um segundo erro. Chamada `void` devolve `void`. Se alguém pediu um valor, a mensagem de "expressão void" nasce em `asValue`, não aqui.
+O retorno é o tipo da função, mesmo com argumento ruim. `carteira int x = soma("a");` emite o erro do argumento. Se `soma` devolve `int`, a declaração de `x` não emite um segundo erro. Chamada `void` devolve `void`. Se alguém pediu um valor, a mensagem de "expressão void" nasce em `analyzeAsValue`, não aqui.
 
 ### Fronteira entre comando e valor
 
-`asValue` é essa fronteira. Nulo devolve `error` sem mensagem. Chama `analyze`. Se o tipo que sobe é `void`, emite `expressao void nao pode ser usada como valor` e devolve `error`. Qualquer outro tipo, inclusive `error`, sobe como está.
+`analyzeAsValue` é essa fronteira. Nulo devolve `error` sem mensagem. Chama `analyze`. Se o tipo que sobe é `void`, emite `expressao void nao pode ser usada como valor` e devolve `error`. Qualquer outro tipo, inclusive `error`, sobe como está.
 
-Passa por `asValue`: inicializador, valor de `return`, lado direito de `=`, filho do unário, os dois lados do binário, cada item de `valueList`, condição de `expectBool`.
+Passa por `analyzeAsValue`: inicializador, valor de `return`, lado direito de `=`, filho do unário, os dois lados do binário, cada item de `analyzeArguments`, condição de `expectBoolean`.
 
 Chama `analyze` direto, e portanto aceita `void`: lista do arquivo, lista de bloco, ramos de `if`, init / post / corpo de `for`, corpo de `while`, `ExprStmt`, corpo de função.
 
-`valueList` é `asValue` em cada item, com o tipo descartado. Serve para os argumentos de `PrintStmt`, `InputStmt`, e para os argumentos de uma chamada que já falhou. A chamada de uma função que está na tabela não usa `valueList`: o laço de `analyzeCall` compara com `Params`.
+`analyzeArguments` é `analyzeAsValue` em cada item, com o tipo descartado. Serve para os argumentos de `PrintStmt`, `InputStmt`, e para os argumentos de uma chamada que já falhou. A chamada de uma função que está na tabela não usa `analyzeArguments`: o laço de `analyzeCall` compara com `Params`.
 
-`expectBool` volta logo se a condição é nula. `asValue`. Se o tipo é `error` ou `bool`, volta. Qualquer outro: `condicao do %s deve ser bool, encontrado %s`. O `%s` é `"if"`, `"else if"`, `"for"` ou `"while"`. `int` na condição não vira teste. Não há verdade numérica.
+`expectBoolean` volta logo se a condição é nula. `analyzeAsValue`. Se o tipo é `error` ou `bool`, volta. Qualquer outro: `condicao do %s deve ser bool, encontrado %s`. O `%s` é `"if"`, `"else if"`, `"for"` ou `"while"`. `int` na condição não vira teste. Não há verdade numérica.
 
 ---
 
@@ -338,19 +338,19 @@ int main() {
 
 `Analyze` cria a tabela global e entra em `analyze(Program)`.
 
-`declareFuncs` vê `main` e as outras funções do arquivo antes de qualquer corpo. `main` entra como `{Kind: func, Type: int, Params: []}`. `gg` ainda não está na tabela: variável entra no segundo percurso.
+`declareFunctions` vê `main` e as outras funções do arquivo antes de qualquer corpo. `main` entra como `{Kind: func, Type: int, Params: []}`. `gg` ainda não está na tabela: variável entra no segundo percurso.
 
-`analyzeVar` de `gg`. O literal `4` devolve `int`. `assignable("int", "int")`. `Define` com escopo `global`.
+`analyzeVariable` de `gg`. O literal `4` devolve `int`. `assignable("int", "int")`. `Define` com escopo `global`.
 
-`analyzeFunc` de `main`. `returnType` passa a `int`, `funcName` a `main`. Novo escopo `local (main)`, sem parâmetros.
+`analyzeFunction` de `main`. `returnType` passa a `int`, `functionName` a `main`. Novo escopo `local (main)`, sem parâmetros.
 
 `a` e `b` nascem nesse escopo. `b = a + 2` resolve `a` no mapa local, os dois lados são `int`, a soma devolve `int`.
 
-O `caso` pede `bool`. `b > a` é comparação numérica e sobe `bool`. O `then` é `*Block`: `enter("aninhado (main)")`, `c` é definido ali, `a = a + c + gg` resolve `a` subindo até `local (main)` e `gg` até `global`. `leave` do bloco.
+O `caso` pede `bool`. `b > a` é comparação numérica e sobe `bool`. O `then` é `*Block`: `enterScope("aninhado (main)")`, `c` é definido ali, `a = a + c + gg` resolve `a` subindo até `local (main)` e `gg` até `global`. `leaveScope` do bloco.
 
-`rescindir a` está numa função `int`, o valor é `int`, `assignable` aceita. `leave` da função. `returnType` e `funcName` voltam ao que eram.
+`rescindir a` está numa função `int`, o valor é `int`, `assignable` aceita. `leaveScope` da função. `returnType` e `functionName` voltam ao que eram.
 
-No mesmo arquivo, `fatorial` já está na tabela global quando o corpo chama `fatorial(n - 1)`. `foo` chama `bar` mesmo com `bar` escrita depois, porque as duas assinaturas entraram em `declareFuncs` antes dos corpos. `carteira float m = total` passa pela coerção `int` → `float`. `m / qtd` promove para `float` porque `m` é `float`.
+No mesmo arquivo, `fatorial` já está na tabela global quando o corpo chama `fatorial(n - 1)`. `foo` chama `bar` mesmo com `bar` escrita depois, porque as duas assinaturas entraram em `declareFunctions` antes dos corpos. `carteira float m = total` passa pela coerção `int` → `float`. `m / qtd` promove para `float` porque `m` é `float`.
 
 ---
 
@@ -424,7 +424,7 @@ O arquivo é um programa só, com um `// espera:` por verificação. `soma` no t
 | `rescindir "dois"` em `int dobro` | retorno de outro tipo |
 | `rescindir 1` em `void nada` | valor em função `void` |
 | `rescindir;` em `int semValor` | retorno vazio em função com tipo |
-| uso de `y` depois do bloco | nome morre no `leave` |
+| uso de `y` depois do bloco | nome morre no `leaveScope` |
 | `a + z` | nome não declarado, sem erro extra na soma |
 | segunda `carteira int a` | duplicata, com a linha da primeira |
 | `int` inicializado com `bool`, `string` ou `float` | incompatível na declaração |
@@ -452,21 +452,21 @@ Para cobrir um caso novo: uma linha que gera exatamente aquelas mensagens, com `
 main (parse limpo) ou analyzeFile
   Analyze
     analyze(Program)
-      declareFuncs
+      declareFunctions
       analyze em cada declaração
-        analyzeFunc
-          defineParam
-          declareFuncs do corpo
+        analyzeFunction
+          defineParameter
+          declareFunctions do corpo
           analyze de cada declaração do corpo
-        analyzeVar → asValue no inicializador
-        Block → enter, declareFuncs, analyze, leave
-        If / While → expectBool, analyze
-        For → enter, analyze, expectBool, loopDepth, leave
-        analyzeReturn → asValue
+        analyzeVariable → analyzeAsValue no inicializador
+        Block → enterScope, declareFunctions, analyze, leaveScope
+        If / While → expectBoolean, analyze
+        For → enterScope, analyze, expectBoolean, loopDepth, leaveScope
+        analyzeReturn → analyzeAsValue
         BreakStmt
-        PrintStmt / InputStmt → valueList → asValue
+        PrintStmt / InputStmt → analyzeArguments → analyzeAsValue
         ExprStmt → analyze
-        analyzeAssign / analyzeBinary / analyzeUnary / analyzeCall / analyzeIdent
+        analyzeAssign / analyzeBinary / analyzeUnary / analyzeCall / analyzeIdentifier
     ordena declared e errs
     formata as mensagens
   FormatSymbols, no main e na falha de TestSemanticaValida
