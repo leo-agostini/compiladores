@@ -1,5 +1,5 @@
 // testes semanticos validos — a analise nao deve reportar erro.
-// semantic_test.go confere tambem a tabela de simbolos gerada.
+// test/semantic_test.go confere tambem a tabela de simbolos gerada.
 
 // exemplo do slide 19: global, local e aninhado
 carteira int gg = 4;

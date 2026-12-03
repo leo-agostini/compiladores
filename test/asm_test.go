@@ -1,22 +1,9 @@
-package main
+package test
 
 import (
 	"strings"
 	"testing"
 )
-
-func assemblyFromSource(t *testing.T, code string) string {
-	t.Helper()
-	tree, errs := Parse(tokenize(code))
-	if len(errs) > 0 {
-		t.Fatalf("parse:\n%s", strings.Join(errs, "\n"))
-	}
-	_, semErrs := Analyze(tree)
-	if len(semErrs) > 0 {
-		t.Fatalf("semantica:\n%s", strings.Join(semErrs, "\n"))
-	}
-	return GenerateAssembly(GenerateTAC(tree), signatures(tree))
-}
 
 func TestAssemblyDaAula(t *testing.T) {
 	code := `

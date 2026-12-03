@@ -118,4 +118,4 @@ Quem chama `declareFunctions`: o arquivo (`*Program`), cada `{ }` (`*Block`) e o
 
 ## Testes
 
-[semantic_test.go](../semantic_test.go) lê [semantica.clt](../semantica.clt) e [semantica_erros.clt](../semantica_erros.clt). O primeiro exige zero erros e um conjunto de chaves da tabela. O segundo exige a mensagem do comentário `// espera:` na mesma linha.
+[test/semantic_test.go](../test/semantic_test.go) lê [semantica.clt](../semantica.clt) e [semantica_erros.clt](../semantica_erros.clt). O primeiro exige zero erros e um conjunto de chaves da tabela. O segundo exige a mensagem do comentário `// espera:` na mesma linha.

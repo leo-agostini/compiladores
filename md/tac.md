@@ -118,4 +118,4 @@ fim_caso_2:
 
 ## Testes
 
-[tac_test.go](../tac_test.go) exige o texto inteiro. O exemplo da aula está em [tac.clt](../tac.clt). Os outros dois cobrem chamada e o trio `caso` / `plantao` / `jornada`.
+[test/tac_test.go](../test/tac_test.go) exige o texto inteiro. O exemplo da aula está em [tac.clt](../tac.clt). Os outros dois cobrem chamada e o trio `caso` / `plantao` / `jornada`.

@@ -132,4 +132,4 @@ Não há alocação esperta. Linear scan e coloração de grafos ficam para depo
 
 ## Testes
 
-[asm_test.go](../asm_test.go) exige o texto inteiro de três programas: `d = (a + b) * c`, uma chamada com parâmetros, e um `caso` / `senao`.
+[test/asm_test.go](../test/asm_test.go) exige o texto inteiro de três programas: `d = (a + b) * c`, uma chamada com parâmetros, e um `caso` / `senao`.

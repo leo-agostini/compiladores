@@ -1,6 +1,6 @@
 # Análise semântica e os testes
 
-O código está em [semantic.go](../semantic.go). Os testes estão em [semantic_test.go](../semantic_test.go), com os programas [semantica.clt](../semantica.clt) e [semantica_erros.clt](../semantica_erros.clt).
+O código está em [semantic.go](../semantic.go). Os testes estão em [test/semantic_test.go](../test/semantic_test.go), com os programas [semantica.clt](../semantica.clt) e [semantica_erros.clt](../semantica_erros.clt).
 
 Esta fase recebe a AST que o parser já montou e responde duas coisas: a tabela de símbolos, na ordem do fonte, e a lista de erros semânticos. A árvore não é reescrita. Nenhum nó ganha um campo de tipo. O `Pretty` continua mostrando só o que o parser construiu.
 
@@ -362,9 +362,9 @@ Não trata `&&`, `||`, `%`, `++`, `--` nem atribuição composta. Esses lexemas 
 
 ---
 
-## `semantic_test.go`
+## `test/semantic_test.go`
 
-São dois testes e um helper. Os dois programas `.clt` são a especificação. O teste não monta AST na mão: passa pelo tokenizer e pelo parser, e só então chama `Analyze`. Se o arquivo nem parseia, `t.Fatalf` e a semântica não chega a rodar. Isso trava a regra do `main`: análise semântica só em parse limpo.
+São dois testes e um helper. Os dois programas `.clt` são a especificação. O teste não monta AST na mão: roda o compilador no arquivo. Se o arquivo nem parseia, `t.Fatalf` e a semântica não chega a rodar. Isso trava a regra do `main`: análise semântica só em parse limpo.
 
 ```text
 go test ./...
@@ -372,13 +372,13 @@ go test ./...
 
 ### `analyzeFile`
 
-Lê o arquivo, faz `Parse(tokenize(...))` e, sem erro léxico ou sintático, devolve três coisas: o fonte como `string`, a lista de `Symbol` e a lista de mensagens. `t.Helper()` faz o `Fatalf` apontar para o teste que chamou, não para a linha do helper.
+Lê o arquivo, roda o compilador e, sem erro léxico ou sintático, devolve o fonte, a saída e as mensagens semânticas. `t.Helper()` faz o `Fatalf` apontar para o teste que chamou, não para a linha do helper.
 
 ### `TestSemanticaValida`
 
 Roda [semantica.clt](../semantica.clt). Exige lista de erros vazia. Qualquer mensagem derruba o teste e imprime o que veio.
 
-A tabela não é comparada inteira. O teste monta um conjunto com a chave `nome categoria tipo escopo`, usando `kindLabel` e `typeLabel`, as mesmas funções da tabela impressa. Depois exige que estas entradas existam:
+A tabela não é comparada inteira. O teste monta um conjunto com a chave `nome categoria tipo escopo` a partir da tabela impressa. Depois exige que estas entradas existam:
 
 | Chave exigida | De onde vem no fonte |
 |---|---|

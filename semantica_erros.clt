@@ -1,5 +1,5 @@
 // testes semanticos invalidos — cada "espera:" e o erro daquela linha.
-// semantic_test.go confere que saem exatamente esses erros, nem mais nem menos.
+// test/semantic_test.go confere que saem exatamente esses erros, nem mais nem menos.
 
 int soma(int a, int b) {
     rescindir a + b;

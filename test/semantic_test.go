@@ -1,39 +1,36 @@
-package main
+package test
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
 )
 
-// le, tokeniza e analisa. Falha se o arquivo nem passar do parser.
-func analyzeFile(t *testing.T, path string) (string, []Symbol, []string) {
+func analyzeFile(t *testing.T, relativePath string) (string, string, []string) {
 	t.Helper()
+	path := filepath.Join(repoRoot(), relativePath)
 	code, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("erro ao ler %s: %v", path, err)
+		t.Fatalf("erro ao ler %s: %v", relativePath, err)
 	}
-	tree, errs := Parse(tokenize(string(code)))
-	if len(errs) > 0 {
-		t.Fatalf("%s tem erro lexico/sintatico, a semantica nao roda:\n%s", path, strings.Join(errs, "\n"))
+	stdout, stderr, _ := runFile(t, path)
+	if strings.Contains(stderr, "erro(s):") && !strings.Contains(stderr, "semantico") {
+		t.Fatalf("%s tem erro lexico/sintatico, a semantica nao roda:\n%s", relativePath, stderr)
 	}
-	symbols, semErrs := Analyze(tree)
-	return string(code), symbols, semErrs
+	return string(code), stdout, semanticMessages(stderr)
 }
 
 func TestSemanticaValida(t *testing.T) {
-	_, symbols, errs := analyzeFile(t, "semantica.clt")
+	_, stdout, errs := analyzeFile(t, "semantica.clt")
 	if len(errs) > 0 {
 		t.Fatalf("esperado nenhum erro semantico, veio:\n%s", strings.Join(errs, "\n"))
 	}
 
-	got := map[string]bool{}
-	for _, symbol := range symbols {
-		got[fmt.Sprintf("%s %s %s %s", symbol.Name, kindLabel(symbol.Kind), typeLabel(symbol), symbol.Scope)] = true
-	}
+	got := tableKeys(symbolTableSection(stdout))
 	// a tabela do slide 19, mais parametro, sombreamento e for.
 	want := []string{
 		"gg variavel int global",
@@ -50,7 +47,7 @@ func TestSemanticaValida(t *testing.T) {
 	}
 	for _, entry := range want {
 		if !got[entry] {
-			t.Errorf("tabela sem a entrada %q\n%s", entry, FormatSymbols(symbols))
+			t.Errorf("tabela sem a entrada %q\n%s", entry, symbolTableSection(stdout))
 		}
 	}
 }
