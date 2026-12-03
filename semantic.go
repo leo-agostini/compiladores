@@ -45,16 +45,16 @@ func newSymbolTable(parent *SymbolTable, scope string) *SymbolTable {
 	}
 }
 
-func (st *SymbolTable) Define(name string, sym Symbol) {
-	st.symbols[name] = sym
+func (table *SymbolTable) Define(name string, symbol Symbol) {
+	table.symbols[name] = symbol
 }
 
-func (st *SymbolTable) Resolve(name string) (Symbol, bool) {
-	if sym, ok := st.symbols[name]; ok {
-		return sym, true
+func (table *SymbolTable) Resolve(name string) (Symbol, bool) {
+	if symbol, exists := table.symbols[name]; exists {
+		return symbol, true
 	}
-	if st.parent != nil {
-		return st.parent.Resolve(name)
+	if table.parent != nil {
+		return table.parent.Resolve(name)
 	}
 	return Symbol{}, false
 }
@@ -63,19 +63,19 @@ type SemanticAnalyzer struct {
 	current    *SymbolTable
 	returnType string
 	// funcao em analise, para rotular os escopos de dentro dela.
-	funcName string
+	functionName string
 	// break so vale dentro de for/while.
 	loopDepth int
-	errs      []semErr
+	errors    []semanticError
 	// todo simbolo inserido, inclusive os de escopos ja fechados.
 	declared []Symbol
 }
 
 // posicao fora do texto, para ordenar a saida por linha.
-type semErr struct {
-	line int
-	col  int
-	text string
+type semanticError struct {
+	line   int
+	column int
+	text   string
 }
 
 func newSemanticAnalyzer() *SemanticAnalyzer {
@@ -84,42 +84,42 @@ func newSemanticAnalyzer() *SemanticAnalyzer {
 
 // devolve a tabela (ordem do fonte) e os erros (ordem de linha).
 func Analyze(root Node) ([]Symbol, []string) {
-	sa := newSemanticAnalyzer()
-	sa.analyze(root)
+	analyzer := newSemanticAnalyzer()
+	analyzer.analyze(root)
 	// funcao entra antes do resto do escopo; a tabela volta para a ordem do fonte.
-	sort.SliceStable(sa.declared, func(i, j int) bool {
-		if sa.declared[i].Line != sa.declared[j].Line {
-			return sa.declared[i].Line < sa.declared[j].Line
+	sort.SliceStable(analyzer.declared, func(left, right int) bool {
+		if analyzer.declared[left].Line != analyzer.declared[right].Line {
+			return analyzer.declared[left].Line < analyzer.declared[right].Line
 		}
-		return sa.declared[i].Column < sa.declared[j].Column
+		return analyzer.declared[left].Column < analyzer.declared[right].Column
 	})
-	sort.SliceStable(sa.errs, func(i, j int) bool {
-		if sa.errs[i].line != sa.errs[j].line {
-			return sa.errs[i].line < sa.errs[j].line
+	sort.SliceStable(analyzer.errors, func(left, right int) bool {
+		if analyzer.errors[left].line != analyzer.errors[right].line {
+			return analyzer.errors[left].line < analyzer.errors[right].line
 		}
-		return sa.errs[i].col < sa.errs[j].col
+		return analyzer.errors[left].column < analyzer.errors[right].column
 	})
-	out := make([]string, len(sa.errs))
-	for i, e := range sa.errs {
-		if e.line > 0 {
-			out[i] = fmt.Sprintf("linha %d, col %d: %s", e.line, e.col, e.text)
+	messages := make([]string, len(analyzer.errors))
+	for index, item := range analyzer.errors {
+		if item.line > 0 {
+			messages[index] = fmt.Sprintf("linha %d, col %d: %s", item.line, item.column, item.text)
 			continue
 		}
-		out[i] = e.text
+		messages[index] = item.text
 	}
-	return sa.declared, out
+	return analyzer.declared, messages
 }
 
 // uma linha por simbolo: nome, categoria, tipo, escopo e posicao.
 func FormatSymbols(symbols []Symbol) string {
-	var b strings.Builder
-	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NOME\tCATEGORIA\tTIPO\tESCOPO\tPOSICAO")
-	for _, s := range symbols {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d:%d\n", s.Name, kindLabel(s.Kind), typeLabel(s), s.Scope, s.Line, s.Column)
+	var builder strings.Builder
+	writer := tabwriter.NewWriter(&builder, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(writer, "NOME\tCATEGORIA\tTIPO\tESCOPO\tPOSICAO")
+	for _, symbol := range symbols {
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%d:%d\n", symbol.Name, kindLabel(symbol.Kind), typeLabel(symbol), symbol.Scope, symbol.Line, symbol.Column)
 	}
-	w.Flush()
-	return b.String()
+	writer.Flush()
+	return builder.String()
 }
 
 func kindLabel(kind string) string {
@@ -133,290 +133,290 @@ func kindLabel(kind string) string {
 }
 
 // funcao mostra a assinatura: int(int, float).
-func typeLabel(s Symbol) string {
-	if s.Kind != "func" {
-		return s.Type
+func typeLabel(symbol Symbol) string {
+	if symbol.Kind != "func" {
+		return symbol.Type
 	}
-	return s.Type + "(" + strings.Join(s.Params, ", ") + ")"
+	return symbol.Type + "(" + strings.Join(symbol.Params, ", ") + ")"
 }
 
-func (sa *SemanticAnalyzer) errorAt(line, col int, format string, args ...any) {
-	sa.errs = append(sa.errs, semErr{line: line, col: col, text: fmt.Sprintf(format, args...)})
+func (analyzer *SemanticAnalyzer) errorAt(line, column int, format string, arguments ...any) {
+	analyzer.errors = append(analyzer.errors, semanticError{line: line, column: column, text: fmt.Sprintf(format, arguments...)})
 }
 
 // insere no escopo atual e guarda uma copia para a tabela impressa.
-func (sa *SemanticAnalyzer) define(sym Symbol) {
-	sym.Scope = sa.current.scope
-	sa.current.Define(sym.Name, sym)
-	sa.declared = append(sa.declared, sym)
+func (analyzer *SemanticAnalyzer) defineSymbol(symbol Symbol) {
+	symbol.Scope = analyzer.current.scope
+	analyzer.current.Define(symbol.Name, symbol)
+	analyzer.declared = append(analyzer.declared, symbol)
 }
 
 // mensagem de duplicata aponta onde o nome ja estava.
-func (sa *SemanticAnalyzer) duplicate(line, col int, prev Symbol, format string, name string) {
-	sa.errorAt(line, col, format+" (linha %d)", name, prev.Line)
+func (analyzer *SemanticAnalyzer) duplicate(line, column int, previous Symbol, format string, name string) {
+	analyzer.errorAt(line, column, format+" (linha %d)", name, previous.Line)
 }
 
-func (sa *SemanticAnalyzer) enter(scope string) {
-	sa.current = newSymbolTable(sa.current, scope)
+func (analyzer *SemanticAnalyzer) enterScope(scope string) {
+	analyzer.current = newSymbolTable(analyzer.current, scope)
 }
 
 // bloco, for: aninhado dentro da funcao atual, ou do global.
-func (sa *SemanticAnalyzer) nestedScope() string {
-	if sa.funcName == "" {
+func (analyzer *SemanticAnalyzer) nestedScope() string {
+	if analyzer.functionName == "" {
 		return "aninhado"
 	}
-	return "aninhado (" + sa.funcName + ")"
+	return "aninhado (" + analyzer.functionName + ")"
 }
 
-func (sa *SemanticAnalyzer) leave() {
-	if sa.current != nil && sa.current.parent != nil {
-		sa.current = sa.current.parent
+func (analyzer *SemanticAnalyzer) leaveScope() {
+	if analyzer.current != nil && analyzer.current.parent != nil {
+		analyzer.current = analyzer.current.parent
 	}
 }
 
 // assinatura antes do corpo, para recursao e chamada adiantada.
-func (sa *SemanticAnalyzer) declareFuncs(decls []Node) {
-	for _, d := range decls {
-		fn, ok := d.(*FuncDecl)
-		if !ok || fn.Name == "" {
+func (analyzer *SemanticAnalyzer) declareFunctions(declarations []Node) {
+	for _, declaration := range declarations {
+		functionNode, isFunction := declaration.(*FuncDecl)
+		if !isFunction || functionNode.Name == "" {
 			continue
 		}
-		if prev, exists := sa.current.symbols[fn.Name]; exists {
-			sa.duplicate(fn.Line, fn.Column, prev, "'%s' ja foi declarado neste escopo", fn.Name)
+		if previous, exists := analyzer.current.symbols[functionNode.Name]; exists {
+			analyzer.duplicate(functionNode.Line, functionNode.Column, previous, "'%s' ja foi declarado neste escopo", functionNode.Name)
 			continue
 		}
-		ret := fn.Return
-		if ret == "" {
-			ret = TypeVoid
+		returnType := functionNode.Return
+		if returnType == "" {
+			returnType = TypeVoid
 		}
-		params := make([]string, len(fn.Params))
-		for i, p := range fn.Params {
-			params[i] = TypeError
-			if p != nil && p.Type != "" && p.Type != TypeVoid {
-				params[i] = p.Type
+		parameters := make([]string, len(functionNode.Params))
+		for index, parameter := range functionNode.Params {
+			parameters[index] = TypeError
+			if parameter != nil && parameter.Type != "" && parameter.Type != TypeVoid {
+				parameters[index] = parameter.Type
 			}
 		}
-		sa.define(Symbol{Name: fn.Name, Kind: "func", Type: ret, Params: params, Line: fn.Line, Column: fn.Column})
+		analyzer.defineSymbol(Symbol{Name: functionNode.Name, Kind: "func", Type: returnType, Params: parameters, Line: functionNode.Line, Column: functionNode.Column})
 	}
 }
 
-func (sa *SemanticAnalyzer) analyze(n Node) string {
-	if n == nil {
+func (analyzer *SemanticAnalyzer) analyze(node Node) string {
+	if node == nil {
 		return TypeVoid
 	}
-	switch n := n.(type) {
+	switch node := node.(type) {
 	case *Program:
-		sa.declareFuncs(n.Decls)
-		for _, d := range n.Decls {
-			sa.analyze(d)
+		analyzer.declareFunctions(node.Decls)
+		for _, declaration := range node.Decls {
+			analyzer.analyze(declaration)
 		}
 	case *Block:
-		sa.enter(sa.nestedScope())
-		sa.declareFuncs(n.Decls)
-		for _, d := range n.Decls {
-			sa.analyze(d)
+		analyzer.enterScope(analyzer.nestedScope())
+		analyzer.declareFunctions(node.Decls)
+		for _, declaration := range node.Decls {
+			analyzer.analyze(declaration)
 		}
-		sa.leave()
+		analyzer.leaveScope()
 	case *FuncDecl:
-		sa.analyzeFunc(n)
+		analyzer.analyzeFunction(node)
 	case *VarDecl:
-		sa.analyzeVar(n)
+		analyzer.analyzeVariable(node)
 	case *IfStmt:
-		sa.expectBool(n.Cond, "if")
-		sa.analyze(n.Then)
-		for _, e := range n.ElseIfs {
-			sa.expectBool(e.Cond, "else if")
-			sa.analyze(e.Then)
+		analyzer.expectBoolean(node.Cond, "if")
+		analyzer.analyze(node.Then)
+		for _, elseIf := range node.ElseIfs {
+			analyzer.expectBoolean(elseIf.Cond, "else if")
+			analyzer.analyze(elseIf.Then)
 		}
-		sa.analyze(n.Else)
+		analyzer.analyze(node.Else)
 	case *ForStmt:
 		// a variavel do init morre no fim do for.
-		sa.enter(sa.nestedScope())
-		sa.analyze(n.Init)
-		if n.Cond != nil {
-			sa.expectBool(n.Cond, "for")
+		analyzer.enterScope(analyzer.nestedScope())
+		analyzer.analyze(node.Init)
+		if node.Cond != nil {
+			analyzer.expectBoolean(node.Cond, "for")
 		}
-		sa.analyze(n.Post)
-		sa.loopDepth++
-		sa.analyze(n.Body)
-		sa.loopDepth--
-		sa.leave()
+		analyzer.analyze(node.Post)
+		analyzer.loopDepth++
+		analyzer.analyze(node.Body)
+		analyzer.loopDepth--
+		analyzer.leaveScope()
 	case *WhileStmt:
-		sa.expectBool(n.Cond, "while")
-		sa.loopDepth++
-		sa.analyze(n.Body)
-		sa.loopDepth--
+		analyzer.expectBoolean(node.Cond, "while")
+		analyzer.loopDepth++
+		analyzer.analyze(node.Body)
+		analyzer.loopDepth--
 	case *ReturnStmt:
-		sa.analyzeReturn(n)
+		analyzer.analyzeReturn(node)
 	case *BreakStmt:
-		if sa.loopDepth == 0 {
-			sa.errorAt(n.Line, n.Column, "break fora de laco")
+		if analyzer.loopDepth == 0 {
+			analyzer.errorAt(node.Line, node.Column, "break fora de laco")
 		}
 	case *PrintStmt:
-		sa.valueList(n.Args)
+		analyzer.analyzeArguments(node.Args)
 	case *InputStmt:
-		sa.valueList(n.Args)
+		analyzer.analyzeArguments(node.Args)
 	case *ExprStmt:
-		sa.analyze(n.Expr)
+		analyzer.analyze(node.Expr)
 	case *Assign:
-		return sa.analyzeAssign(n)
+		return analyzer.analyzeAssign(node)
 	case *Binary:
-		return sa.analyzeBinary(n)
+		return analyzer.analyzeBinary(node)
 	case *Unary:
-		return sa.analyzeUnary(n)
+		return analyzer.analyzeUnary(node)
 	case *Call:
-		return sa.analyzeCall(n)
+		return analyzer.analyzeCall(node)
 	case *Ident:
-		return sa.analyzeIdent(n)
+		return analyzer.analyzeIdentifier(node)
 	case *Literal:
-		if n.Kind == "" {
+		if node.Kind == "" {
 			return TypeError
 		}
-		return n.Kind
+		return node.Kind
 	}
 	return TypeVoid
 }
 
-func (sa *SemanticAnalyzer) analyzeFunc(n *FuncDecl) {
-	ret := n.Return
-	if ret == "" {
-		ret = TypeVoid
+func (analyzer *SemanticAnalyzer) analyzeFunction(node *FuncDecl) {
+	returnType := node.Return
+	if returnType == "" {
+		returnType = TypeVoid
 	}
-	prevRet, prevName := sa.returnType, sa.funcName
-	sa.returnType, sa.funcName = ret, n.Name
-	sa.enter("local (" + n.Name + ")")
-	for _, p := range n.Params {
-		sa.defineParam(p)
+	previousReturn, previousName := analyzer.returnType, analyzer.functionName
+	analyzer.returnType, analyzer.functionName = returnType, node.Name
+	analyzer.enterScope("local (" + node.Name + ")")
+	for _, parameter := range node.Params {
+		analyzer.defineParameter(parameter)
 	}
 	// mesmo escopo dos parametros, senao o nome repetido sombreia.
-	if n.Body != nil {
-		sa.declareFuncs(n.Body.Decls)
-		for _, d := range n.Body.Decls {
-			sa.analyze(d)
+	if node.Body != nil {
+		analyzer.declareFunctions(node.Body.Decls)
+		for _, declaration := range node.Body.Decls {
+			analyzer.analyze(declaration)
 		}
 	}
-	sa.leave()
-	sa.returnType, sa.funcName = prevRet, prevName
+	analyzer.leaveScope()
+	analyzer.returnType, analyzer.functionName = previousReturn, previousName
 }
 
-func (sa *SemanticAnalyzer) defineParam(p *Param) {
-	if p == nil || p.Name == "" {
+func (analyzer *SemanticAnalyzer) defineParameter(parameter *Param) {
+	if parameter == nil || parameter.Name == "" {
 		return
 	}
-	if prev, exists := sa.current.symbols[p.Name]; exists {
-		sa.duplicate(p.Line, p.Column, prev, "parametro '%s' repetido", p.Name)
+	if previous, exists := analyzer.current.symbols[parameter.Name]; exists {
+		analyzer.duplicate(parameter.Line, parameter.Column, previous, "parametro '%s' repetido", parameter.Name)
 		return
 	}
-	typ := p.Type
-	if typ == "" || typ == TypeVoid {
-		sa.errorAt(p.Line, p.Column, "parametro '%s' nao pode ser void", p.Name)
-		typ = TypeError
+	parameterType := parameter.Type
+	if parameterType == "" || parameterType == TypeVoid {
+		analyzer.errorAt(parameter.Line, parameter.Column, "parametro '%s' nao pode ser void", parameter.Name)
+		parameterType = TypeError
 	}
-	sa.define(Symbol{Name: p.Name, Kind: "param", Type: typ, Line: p.Line, Column: p.Column})
+	analyzer.defineSymbol(Symbol{Name: parameter.Name, Kind: "param", Type: parameterType, Line: parameter.Line, Column: parameter.Column})
 }
 
-func (sa *SemanticAnalyzer) analyzeVar(n *VarDecl) {
+func (analyzer *SemanticAnalyzer) analyzeVariable(node *VarDecl) {
 	var initType string
-	if n.Init != nil {
-		initType = sa.asValue(n.Init)
+	if node.Init != nil {
+		initType = analyzer.analyzeAsValue(node.Init)
 	}
-	if n.Name == "" {
+	if node.Name == "" {
 		return
 	}
-	if prev, exists := sa.current.symbols[n.Name]; exists {
-		sa.duplicate(n.Line, n.Column, prev, "'%s' ja foi declarado neste escopo", n.Name)
+	if previous, exists := analyzer.current.symbols[node.Name]; exists {
+		analyzer.duplicate(node.Line, node.Column, previous, "'%s' ja foi declarado neste escopo", node.Name)
 		return
 	}
-	sym := Symbol{Name: n.Name, Kind: "var", Type: n.Type, Line: n.Line, Column: n.Column}
-	if sym.Type == "" || sym.Type == TypeVoid {
-		sa.errorAt(n.Line, n.Column, "variavel '%s' nao pode ser void", n.Name)
-		sym.Type = TypeError
-		sa.define(sym)
+	symbol := Symbol{Name: node.Name, Kind: "var", Type: node.Type, Line: node.Line, Column: node.Column}
+	if symbol.Type == "" || symbol.Type == TypeVoid {
+		analyzer.errorAt(node.Line, node.Column, "variavel '%s' nao pode ser void", node.Name)
+		symbol.Type = TypeError
+		analyzer.defineSymbol(symbol)
 		return
 	}
-	if n.Init != nil && !assignable(sym.Type, initType) {
-		sa.errorAt(n.Line, n.Column, "tipos incompativeis na declaracao de '%s': esperado %s, encontrado %s", n.Name, sym.Type, initType)
+	if node.Init != nil && !assignable(symbol.Type, initType) {
+		analyzer.errorAt(node.Line, node.Column, "tipos incompativeis na declaracao de '%s': esperado %s, encontrado %s", node.Name, symbol.Type, initType)
 	}
-	sa.define(sym)
+	analyzer.defineSymbol(symbol)
 }
 
-func (sa *SemanticAnalyzer) analyzeReturn(n *ReturnStmt) {
-	if sa.returnType == "" {
-		sa.errorAt(n.Line, n.Column, "return fora de funcao")
-		if n.Value != nil {
-			sa.asValue(n.Value)
+func (analyzer *SemanticAnalyzer) analyzeReturn(node *ReturnStmt) {
+	if analyzer.returnType == "" {
+		analyzer.errorAt(node.Line, node.Column, "return fora de funcao")
+		if node.Value != nil {
+			analyzer.analyzeAsValue(node.Value)
 		}
 		return
 	}
-	if sa.returnType == TypeVoid {
-		if n.Value != nil {
-			sa.errorAt(n.Line, n.Column, "return com valor em funcao void")
-			sa.asValue(n.Value)
+	if analyzer.returnType == TypeVoid {
+		if node.Value != nil {
+			analyzer.errorAt(node.Line, node.Column, "return com valor em funcao void")
+			analyzer.analyzeAsValue(node.Value)
 		}
 		return
 	}
-	if n.Value == nil {
-		sa.errorAt(n.Line, n.Column, "return sem valor em funcao %s", sa.returnType)
+	if node.Value == nil {
+		analyzer.errorAt(node.Line, node.Column, "return sem valor em funcao %s", analyzer.returnType)
 		return
 	}
-	got := sa.asValue(n.Value)
-	if !assignable(sa.returnType, got) {
-		sa.errorAt(n.Line, n.Column, "return incompativel: esperado %s, encontrado %s", sa.returnType, got)
+	foundType := analyzer.analyzeAsValue(node.Value)
+	if !assignable(analyzer.returnType, foundType) {
+		analyzer.errorAt(node.Line, node.Column, "return incompativel: esperado %s, encontrado %s", analyzer.returnType, foundType)
 	}
 }
 
-func (sa *SemanticAnalyzer) analyzeAssign(n *Assign) string {
-	valType := TypeError
-	if n.Value != nil {
-		valType = sa.asValue(n.Value)
+func (analyzer *SemanticAnalyzer) analyzeAssign(node *Assign) string {
+	valueType := TypeError
+	if node.Value != nil {
+		valueType = analyzer.analyzeAsValue(node.Value)
 	}
-	sym, ok := sa.current.Resolve(n.Name)
-	if !ok {
-		sa.errorAt(n.Line, n.Column, "variavel '%s' nao declarada", n.Name)
+	symbol, found := analyzer.current.Resolve(node.Name)
+	if !found {
+		analyzer.errorAt(node.Line, node.Column, "variavel '%s' nao declarada", node.Name)
 		return TypeError
 	}
-	if sym.Kind == "func" {
-		sa.errorAt(n.Line, n.Column, "'%s' e uma funcao; chame com '%s(...)'", n.Name, n.Name)
+	if symbol.Kind == "func" {
+		analyzer.errorAt(node.Line, node.Column, "'%s' e uma funcao; chame com '%s(...)'", node.Name, node.Name)
 		return TypeError
 	}
-	if !assignable(sym.Type, valType) {
-		sa.errorAt(n.Line, n.Column, "tipos incompativeis na atribuicao de '%s': esperado %s, encontrado %s", n.Name, sym.Type, valType)
+	if !assignable(symbol.Type, valueType) {
+		analyzer.errorAt(node.Line, node.Column, "tipos incompativeis na atribuicao de '%s': esperado %s, encontrado %s", node.Name, symbol.Type, valueType)
 	}
-	return sym.Type
+	return symbol.Type
 }
 
-func (sa *SemanticAnalyzer) analyzeIdent(n *Ident) string {
-	sym, ok := sa.current.Resolve(n.Name)
-	if !ok {
-		sa.errorAt(n.Line, n.Column, "variavel '%s' nao declarada", n.Name)
+func (analyzer *SemanticAnalyzer) analyzeIdentifier(node *Ident) string {
+	symbol, found := analyzer.current.Resolve(node.Name)
+	if !found {
+		analyzer.errorAt(node.Line, node.Column, "variavel '%s' nao declarada", node.Name)
 		return TypeError
 	}
-	if sym.Kind == "func" {
-		sa.errorAt(n.Line, n.Column, "'%s' e uma funcao; chame com '%s(...)'", n.Name, n.Name)
+	if symbol.Kind == "func" {
+		analyzer.errorAt(node.Line, node.Column, "'%s' e uma funcao; chame com '%s(...)'", node.Name, node.Name)
 		return TypeError
 	}
-	return sym.Type
+	return symbol.Type
 }
 
-func (sa *SemanticAnalyzer) analyzeUnary(n *Unary) string {
-	t := sa.asValue(n.Expr)
-	if t == TypeError {
+func (analyzer *SemanticAnalyzer) analyzeUnary(node *Unary) string {
+	exprType := analyzer.analyzeAsValue(node.Expr)
+	if exprType == TypeError {
 		return TypeError
 	}
-	if !isNumeric(t) {
-		sa.errorAt(n.Line, n.Column, "operador '%s' invalido para %s", n.Op, t)
+	if !isNumeric(exprType) {
+		analyzer.errorAt(node.Line, node.Column, "operador '%s' invalido para %s", node.Op, exprType)
 		return TypeError
 	}
-	return t
+	return exprType
 }
 
-func (sa *SemanticAnalyzer) analyzeBinary(n *Binary) string {
-	left := sa.asValue(n.Left)
-	right := sa.asValue(n.Right)
+func (analyzer *SemanticAnalyzer) analyzeBinary(node *Binary) string {
+	left := analyzer.analyzeAsValue(node.Left)
+	right := analyzer.analyzeAsValue(node.Right)
 	if left == TypeError || right == TypeError {
 		return TypeError
 	}
-	switch n.Op {
+	switch node.Op {
 	case "+", "-", "*", "/":
 		if bothNumeric(left, right) {
 			return numericResult(left, right)
@@ -430,109 +430,109 @@ func (sa *SemanticAnalyzer) analyzeBinary(n *Binary) string {
 			return TypeBool
 		}
 	default:
-		sa.errorAt(n.Line, n.Column, "operador '%s' desconhecido", n.Op)
+		analyzer.errorAt(node.Line, node.Column, "operador '%s' desconhecido", node.Op)
 		return TypeError
 	}
-	sa.errorAt(n.Line, n.Column, "operacao '%s' invalida entre %s e %s", n.Op, left, right)
+	analyzer.errorAt(node.Line, node.Column, "operacao '%s' invalida entre %s e %s", node.Op, left, right)
 	return TypeError
 }
 
-func (sa *SemanticAnalyzer) analyzeCall(n *Call) string {
+func (analyzer *SemanticAnalyzer) analyzeCall(node *Call) string {
 	// reservada, nao entra na tabela. input devolve string.
-	if isPrintName(n.Name) {
-		sa.valueList(n.Args)
+	if isPrintName(node.Name) {
+		analyzer.analyzeArguments(node.Args)
 		return TypeVoid
 	}
-	if isInputName(n.Name) {
-		sa.valueList(n.Args)
+	if isInputName(node.Name) {
+		analyzer.analyzeArguments(node.Args)
 		return TypeString
 	}
-	sym, ok := sa.current.Resolve(n.Name)
-	if !ok {
-		sa.errorAt(n.Line, n.Column, "funcao '%s' nao declarada", n.Name)
-		sa.valueList(n.Args)
+	symbol, found := analyzer.current.Resolve(node.Name)
+	if !found {
+		analyzer.errorAt(node.Line, node.Column, "funcao '%s' nao declarada", node.Name)
+		analyzer.analyzeArguments(node.Args)
 		return TypeError
 	}
-	if sym.Kind != "func" {
-		sa.errorAt(n.Line, n.Column, "'%s' nao e uma funcao", n.Name)
-		sa.valueList(n.Args)
+	if symbol.Kind != "func" {
+		analyzer.errorAt(node.Line, node.Column, "'%s' nao e uma funcao", node.Name)
+		analyzer.analyzeArguments(node.Args)
 		return TypeError
 	}
-	for i, arg := range n.Args {
-		got := sa.asValue(arg)
-		if i < len(sym.Params) && !assignable(sym.Params[i], got) {
-			sa.errorAt(n.Line, n.Column, "chamada de '%s': argumento %d esperado %s, encontrado %s", n.Name, i+1, sym.Params[i], got)
+	for index, argument := range node.Args {
+		foundType := analyzer.analyzeAsValue(argument)
+		if index < len(symbol.Params) && !assignable(symbol.Params[index], foundType) {
+			analyzer.errorAt(node.Line, node.Column, "chamada de '%s': argumento %d esperado %s, encontrado %s", node.Name, index+1, symbol.Params[index], foundType)
 		}
 	}
-	if len(n.Args) != len(sym.Params) {
-		sa.errorAt(n.Line, n.Column, "chamada de '%s': esperado %d argumento(s), encontrado %d", n.Name, len(sym.Params), len(n.Args))
+	if len(node.Args) != len(symbol.Params) {
+		analyzer.errorAt(node.Line, node.Column, "chamada de '%s': esperado %d argumento(s), encontrado %d", node.Name, len(symbol.Params), len(node.Args))
 	}
-	return sym.Type
+	return symbol.Type
 }
 
 // void lido como valor. O comando "avisar();" nao passa aqui.
-func (sa *SemanticAnalyzer) asValue(n Node) string {
-	if n == nil {
+func (analyzer *SemanticAnalyzer) analyzeAsValue(node Node) string {
+	if node == nil {
 		return TypeError
 	}
-	t := sa.analyze(n)
-	if t == TypeVoid {
-		line, col := posOf(n)
-		sa.errorAt(line, col, "expressao void nao pode ser usada como valor")
+	exprType := analyzer.analyze(node)
+	if exprType == TypeVoid {
+		line, column := positionOf(node)
+		analyzer.errorAt(line, column, "expressao void nao pode ser usada como valor")
 		return TypeError
 	}
-	return t
+	return exprType
 }
 
-func (sa *SemanticAnalyzer) valueList(args []Node) {
-	for _, a := range args {
-		sa.asValue(a)
+func (analyzer *SemanticAnalyzer) analyzeArguments(arguments []Node) {
+	for _, argument := range arguments {
+		analyzer.analyzeAsValue(argument)
 	}
 }
 
-func (sa *SemanticAnalyzer) expectBool(n Node, where string) {
-	if n == nil {
+func (analyzer *SemanticAnalyzer) expectBoolean(node Node, where string) {
+	if node == nil {
 		return
 	}
-	t := sa.asValue(n)
-	if t == TypeError || t == TypeBool {
+	exprType := analyzer.analyzeAsValue(node)
+	if exprType == TypeError || exprType == TypeBool {
 		return
 	}
-	line, col := posOf(n)
-	sa.errorAt(line, col, "condicao do %s deve ser bool, encontrado %s", where, t)
+	line, column := positionOf(node)
+	analyzer.errorAt(line, column, "condicao do %s deve ser bool, encontrado %s", where, exprType)
 }
 
-func posOf(n Node) (int, int) {
-	if n == nil {
+func positionOf(node Node) (int, int) {
+	if node == nil {
 		return 0, 0
 	}
-	if p, ok := n.(interface{ Position() (int, int) }); ok {
-		return p.Position()
+	if positioned, hasPosition := node.(interface{ Position() (int, int) }); hasPosition {
+		return positioned.Position()
 	}
 	return 0, 0
 }
 
 // int cabe em float. Float em int continua erro.
-func assignable(dst, src string) bool {
-	if dst == TypeError || src == TypeError {
+func assignable(destination, source string) bool {
+	if destination == TypeError || source == TypeError {
 		return true
 	}
-	if dst == src {
+	if destination == source {
 		return true
 	}
-	return dst == TypeFloat && src == TypeInt
+	return destination == TypeFloat && source == TypeInt
 }
 
-func isNumeric(t string) bool {
-	return t == TypeInt || t == TypeFloat
+func isNumeric(exprType string) bool {
+	return exprType == TypeInt || exprType == TypeFloat
 }
 
-func bothNumeric(a, b string) bool {
-	return isNumeric(a) && isNumeric(b)
+func bothNumeric(left, right string) bool {
+	return isNumeric(left) && isNumeric(right)
 }
 
-func numericResult(a, b string) string {
-	if a == TypeFloat || b == TypeFloat {
+func numericResult(left, right string) string {
+	if left == TypeFloat || right == TypeFloat {
 		return TypeFloat
 	}
 	return TypeInt
